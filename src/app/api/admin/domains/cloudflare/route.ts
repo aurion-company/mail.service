@@ -1,11 +1,60 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/store";
+import { prisma } from "@/lib/prisma";
 import { syncDomainToCloudflare } from "@/lib/cloudflare";
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
   const { domainId, apiToken } = body;
 
+  const mailHostname =
+    process.env.VPS_MAIL_HOSTNAME || "stalwart.gestaocomercial360.com.br";
+  const vpsPublicIp = process.env.VPS_PUBLIC_IP || "46.224.103.31";
+
+  // 1. Tenta buscar e atualizar no PostgreSQL (Prisma)
+  try {
+    const dbDomain = await prisma.domain.findUnique({ where: { id: domainId } });
+    if (dbDomain) {
+      const result = await syncDomainToCloudflare({
+        domain: dbDomain.name,
+        mailHostname,
+        vpsPublicIp,
+        dkimSelector: dbDomain.dkimSelector,
+        dkimPublicKey: dbDomain.dkimPublicKey || "",
+        apiToken,
+      });
+
+      const updated = result.success
+        ? await prisma.domain.update({
+            where: { id: dbDomain.id },
+            data: {
+              mxVerified: true,
+              spfVerified: true,
+              dkimVerified: true,
+              dmarcVerified: true,
+              status: "ACTIVE",
+              lastCheckedAt: new Date(),
+            },
+          })
+        : dbDomain;
+
+      return NextResponse.json(
+        {
+          ...result,
+          domain: {
+            ...updated,
+            dkimPublicKey: updated.dkimPublicKey || "",
+            lastCheckedAt: (updated.lastCheckedAt || updated.updatedAt).toISOString(),
+          },
+        },
+        { status: result.success ? 200 : 400 }
+      );
+    }
+  } catch {
+    // Fallback em memória
+  }
+
+  // 2. Fallback para store em memória
   const store = getStore();
   const domain = store.domains.find((d) => d.id === domainId);
 
@@ -15,8 +64,8 @@ export async function POST(req: NextRequest) {
 
   const result = await syncDomainToCloudflare({
     domain: domain.name,
-    mailHostname: process.env.VPS_MAIL_HOSTNAME || "mail.gestaocomercial360.com.br",
-    vpsPublicIp: process.env.VPS_PUBLIC_IP || "185.209.176.42",
+    mailHostname,
+    vpsPublicIp,
     dkimSelector: domain.dkimSelector,
     dkimPublicKey: domain.dkimPublicKey,
     apiToken,
