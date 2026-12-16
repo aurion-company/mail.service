@@ -22,6 +22,7 @@ interface AuthUser {
   name: string;
   role: "SUPER_ADMIN" | "USER";
   allowedMailboxes: string[];
+  mustChangePassword?: boolean;
 }
 
 interface TenantBranding {
@@ -41,6 +42,41 @@ export function AppShell({ children, rightSlot, centerSlot }: AppShellProps) {
   const [dark, setDark] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [branding, setBranding] = useState<TenantBranding | null>(null);
+  const [newPwd, setNewPwd] = useState("");
+  const [confirmNewPwd, setConfirmNewPwd] = useState("");
+  const [pwdError, setPwdError] = useState<string | null>(null);
+  const [savingPwd, setSavingPwd] = useState(false);
+
+  const handleForcedPasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdError(null);
+    if (newPwd.length < 8) {
+      setPwdError("A nova senha precisa ter no mínimo 8 caracteres.");
+      return;
+    }
+    if (newPwd !== confirmNewPwd) {
+      setPwdError("As senhas não coincidem.");
+      return;
+    }
+    setSavingPwd(true);
+    try {
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ newPassword: newPwd, confirmPassword: confirmNewPwd }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPwdError(data.error || "Erro ao alterar senha.");
+        return;
+      }
+      setUser((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
+      setNewPwd("");
+      setConfirmNewPwd("");
+    } finally {
+      setSavingPwd(false);
+    }
+  };
 
   useEffect(() => {
     const saved = localStorage.getItem("mailhub-theme");
@@ -81,7 +117,7 @@ export function AppShell({ children, rightSlot, centerSlot }: AppShellProps) {
     { href: "/admin", label: "ADM Central", icon: LayoutDashboard, exact: true },
     { href: "/inbox", label: "Webmail", icon: Inbox, exact: false },
     { href: "/admin/domains", label: "Domínios", icon: Globe, exact: false },
-    { href: "/admin/mailboxes", label: "Mailboxes", icon: Mail, exact: false },
+    { href: "/admin/mailboxes", label: "Caixas", icon: Mail, exact: false },
     { href: "/admin/logs", label: "Disparos & API", icon: Activity, exact: false },
   ];
 
@@ -177,6 +213,56 @@ export function AppShell({ children, rightSlot, centerSlot }: AppShellProps) {
       </header>
 
       <main className="flex-1 flex flex-col">{children}</main>
+
+      {/* Modal obrigatório de troca de senha no primeiro login */}
+      {user?.mustChangePassword && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleForcedPasswordChange}
+            className="bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-slate-700 rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4"
+          >
+            <div>
+              <h3 className="text-lg font-bold text-[#0F172A] dark:text-white">
+                Defina sua Nova Senha
+              </h3>
+              <p className="text-xs text-[#64748B] mt-1">
+                Por segurança, altere sua senha inicial antes de acessar o Webmail de{" "}
+                <strong>{user.email}</strong>.
+              </p>
+            </div>
+            {pwdError && (
+              <div className="p-3 rounded-xl bg-[#FEE2E2] text-[#B91C1C] text-xs font-medium">
+                {pwdError}
+              </div>
+            )}
+            <div className="space-y-3">
+              <input
+                type="password"
+                required
+                value={newPwd}
+                onChange={(e) => setNewPwd(e.target.value)}
+                placeholder="Nova senha (mín. 8 caracteres)"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-sm outline-none focus:border-[#2563EB]"
+              />
+              <input
+                type="password"
+                required
+                value={confirmNewPwd}
+                onChange={(e) => setConfirmNewPwd(e.target.value)}
+                placeholder="Repetir nova senha"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-sm outline-none focus:border-[#2563EB]"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingPwd}
+              className="w-full py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E40AF] text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {savingPwd ? "Salvando..." : "Salvar Nova Senha e Continuar"}
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

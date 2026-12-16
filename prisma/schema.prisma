@@ -42,18 +42,20 @@ model Domain {
 }
 
 model Mailbox {
-  id            String   @id @default(cuid())
-  email         String   @unique
-  displayName   String
-  type          String   @default("PERSONAL") // PERSONAL, SHARED
-  role          String   @default("OWNER")    // OWNER, TEAM_INBOX, SYSTEM
-  status        String   @default("ACTIVE")   // ACTIVE, SUSPENDED
-  quotaMb       Int      @default(5120)
-  usedMb        Int      @default(0)
-  domainId      String
-  domain        Domain   @relation(fields: [domainId], references: [id], onDelete: Cascade)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id                 String   @id @default(cuid())
+  email              String   @unique
+  displayName        String
+  type               String   @default("PERSONAL") // PERSONAL, SHARED
+  role               String   @default("OWNER")    // OWNER, TEAM_INBOX, SYSTEM
+  status             String   @default("ACTIVE")   // ACTIVE, SUSPENDED
+  quotaMb            Int      @default(5120)
+  usedMb             Int      @default(0)
+  passwordHash       String?
+  mustChangePassword Boolean  @default(true)
+  domainId           String
+  domain             Domain   @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 }
 
 model EmailLog {

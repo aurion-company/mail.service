@@ -13,7 +13,6 @@ function getStalwartAuthHeader(): string | null {
   if (token.startsWith("Bearer ") || token.startsWith("Basic ")) {
     return token;
   }
-  // No Stalwart v1, App Passwords da conta admin autenticam via HTTP Basic Auth
   const adminUser = (
     process.env.STALWART_ADMIN_USER || "admin@gestaocomercial360.com.br"
   ).trim();
@@ -106,6 +105,53 @@ export async function syncMailboxToStalwart(
     return {
       synced: false,
       error: err instanceof Error ? err.message : "Erro ao conectar no Stalwart",
+    };
+  }
+}
+
+export async function updateMailboxInStalwart(params: {
+  email: string;
+  displayName?: string;
+  password?: string;
+  quotaMb?: number;
+}): Promise<{ synced: boolean; error?: string }> {
+  const authHeader = getStalwartAuthHeader();
+  if (!authHeader) return { synced: false };
+
+  const patches: { action: string; field: string; value: unknown }[] = [];
+  if (params.displayName) {
+    patches.push({ action: "set", field: "description", value: params.displayName });
+  }
+  if (params.quotaMb) {
+    patches.push({ action: "set", field: "quota", value: params.quotaMb * 1024 * 1024 });
+  }
+  if (params.password) {
+    patches.push({ action: "set", field: "secrets", value: [params.password] });
+  }
+  if (patches.length === 0) return { synced: true };
+
+  try {
+    const res = await fetch(
+      `${getStalwartBaseUrl()}/api/principal/${encodeURIComponent(params.email)}`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: authHeader,
+        },
+        body: JSON.stringify(patches),
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      return { synced: false, error: `Stalwart HTTP ${res.status}: ${text.slice(0, 120)}` };
+    }
+    return { synced: true };
+  } catch (err) {
+    return {
+      synced: false,
+      error: err instanceof Error ? err.message : "Erro ao atualizar no Stalwart",
     };
   }
 }

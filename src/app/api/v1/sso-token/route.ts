@@ -1,26 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
-import crypto from "crypto";
-import { getStore } from "@/lib/store";
+import { signSsoToken } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const { mailbox } = body;
+  const mailbox = String(body.mailbox || "").trim().toLowerCase();
 
-  if (!mailbox) {
-    return NextResponse.json({ error: "Informe o campo 'mailbox'" }, { status: 400 });
+  if (!mailbox || !mailbox.includes("@")) {
+    return NextResponse.json({ error: "Informe um e-mail válido em 'mailbox'" }, { status: 400 });
   }
 
-  const token = crypto.randomBytes(24).toString("hex");
-  const expiresAt = Date.now() + 60_000; // 60 segundos
-  const store = getStore();
-  store.ssoTokens.set(token, { mailbox, expiresAt });
+  const token = signSsoToken(mailbox, 60);
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3002";
+  // Usa o origin da requisição atual ou NEXT_PUBLIC_APP_URL
+  const origin =
+    req.headers.get("origin") ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    "https://mail.gestaocomercial360.com.br";
 
   return NextResponse.json({
     token,
     mailbox,
     expiresInSeconds: 60,
-    loginUrl: `${baseUrl}/inbox?mailbox=${encodeURIComponent(mailbox)}&sso=${token}`,
+    loginUrl: `${origin.replace(/\/+$/, "")}/inbox?mailbox=${encodeURIComponent(mailbox)}&sso=${encodeURIComponent(token)}`,
   });
 }

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/store";
 import { prisma } from "@/lib/prisma";
-import { syncMailboxToStalwart } from "@/lib/stalwart";
+import { hashPassword } from "@/lib/auth";
+import { syncMailboxToStalwart, updateMailboxInStalwart } from "@/lib/stalwart";
 
 export async function GET() {
   try {
@@ -19,6 +20,7 @@ export async function GET() {
         status: m.status,
         quotaMb: m.quotaMb,
         usedMb: m.usedMb,
+        mustChangePassword: m.mustChangePassword,
         domainName: m.domain.name,
         createdAt: m.createdAt.toISOString(),
       })),
@@ -30,7 +32,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
-  const { email, displayName, type, role, password, quotaMb } = body;
+  const { email, displayName, type, role, password, quotaMb, mustChangePassword } = body;
 
   const cleanEmail = String(email || "").trim().toLowerCase();
   if (!cleanEmail.includes("@")) {
@@ -38,11 +40,14 @@ export async function POST(req: NextRequest) {
   }
 
   const domainName = cleanEmail.split("@")[1];
+  const parsedQuota = Number(quotaMb) || 5120;
+  const rawPass = password ? String(password) : "";
+
   const stalwart = await syncMailboxToStalwart({
     email: cleanEmail,
     displayName: displayName || cleanEmail.split("@")[0],
-    password,
-    quotaMb: Number(quotaMb) || 5120,
+    password: rawPass || undefined,
+    quotaMb: parsedQuota,
   });
 
   try {
@@ -59,7 +64,9 @@ export async function POST(req: NextRequest) {
         type: type === "SHARED" ? "SHARED" : "PERSONAL",
         role: ["OWNER", "TEAM_INBOX", "SYSTEM"].includes(role) ? role : "OWNER",
         status: "ACTIVE",
-        quotaMb: Number(quotaMb) || 5120,
+        quotaMb: parsedQuota,
+        passwordHash: rawPass ? hashPassword(rawPass) : null,
+        mustChangePassword: mustChangePassword !== false,
         domainId: dom.id,
       },
     });
@@ -89,13 +96,83 @@ export async function POST(req: NextRequest) {
         | "TEAM_INBOX"
         | "SYSTEM",
       status: "ACTIVE" as const,
-      quotaMb: Number(quotaMb) || 5120,
+      quotaMb: parsedQuota,
       usedMb: 0,
+      mustChangePassword: mustChangePassword !== false,
       domainName,
       createdAt: new Date().toISOString(),
     };
     store.mailboxes.unshift(newMailbox);
     return NextResponse.json({ mailbox: newMailbox, stalwartSynced: stalwart.synced }, { status: 201 });
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  const body = await req.json();
+  const { id, displayName, type, role, status, quotaMb, newPassword, mustChangePassword } = body;
+
+  if (!id) {
+    return NextResponse.json({ error: "ID da caixa obrigatório" }, { status: 400 });
+  }
+
+  try {
+    const existing = await prisma.mailbox.findUnique({
+      where: { id },
+      include: { domain: true },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: "Caixa não encontrada" }, { status: 404 });
+    }
+
+    const parsedQuota = quotaMb ? Number(quotaMb) : existing.quotaMb;
+    const cleanPass = newPassword ? String(newPassword).trim() : undefined;
+
+    const stalwart = await updateMailboxInStalwart({
+      email: existing.email,
+      displayName: displayName || existing.displayName,
+      quotaMb: parsedQuota,
+      password: cleanPass,
+    });
+
+    const updated = await prisma.mailbox.update({
+      where: { id },
+      data: {
+        displayName: displayName || existing.displayName,
+        type: type === "SHARED" ? "SHARED" : type === "PERSONAL" ? "PERSONAL" : existing.type,
+        role: ["OWNER", "TEAM_INBOX", "SYSTEM"].includes(role) ? role : existing.role,
+        status: status === "SUSPENDED" ? "SUSPENDED" : status === "ACTIVE" ? "ACTIVE" : existing.status,
+        quotaMb: parsedQuota,
+        ...(cleanPass
+          ? {
+              passwordHash: hashPassword(cleanPass),
+              mustChangePassword: mustChangePassword !== false,
+            }
+          : typeof mustChangePassword === "boolean"
+          ? { mustChangePassword }
+          : {}),
+      },
+    });
+
+    return NextResponse.json({
+      mailbox: {
+        ...updated,
+        domainName: existing.domain.name,
+        createdAt: updated.createdAt.toISOString(),
+      },
+      stalwartSynced: stalwart.synced,
+    });
+  } catch {
+    const store = getStore();
+    const mbx = store.mailboxes.find((m) => m.id === id);
+    if (!mbx) {
+      return NextResponse.json({ error: "Caixa não encontrada" }, { status: 404 });
+    }
+    if (displayName) mbx.displayName = displayName;
+    if (type === "SHARED" || type === "PERSONAL") mbx.type = type;
+    if (["OWNER", "TEAM_INBOX", "SYSTEM"].includes(role)) mbx.role = role;
+    if (status === "SUSPENDED" || status === "ACTIVE") mbx.status = status;
+    if (quotaMb) mbx.quotaMb = Number(quotaMb);
+    return NextResponse.json({ mailbox: mbx, stalwartSynced: false });
   }
 }
 
