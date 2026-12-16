@@ -16,6 +16,65 @@
   }
 }
 
+@keyframes aurionGradientShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes aurionFloatOrb {
+  0%,
+  100% {
+    transform: translate(0px, 0px) scale(1);
+  }
+  33% {
+    transform: translate(36px, -28px) scale(1.08);
+  }
+  66% {
+    transform: translate(-24px, 22px) scale(0.95);
+  }
+}
+
+.aurion-animated-bg {
+  background: linear-gradient(
+    -45deg,
+    #090d1a,
+    #1b0b2e,
+    #2f0a2b,
+    #0f1c3f,
+    #0b1120
+  );
+  background-size: 360% 360%;
+  animation: aurionGradientShift 14s ease infinite;
+}
+
+.aurion-admin-bg {
+  background: linear-gradient(
+    -45deg,
+    #09060e,
+    #2b061e,
+    #45072b,
+    #140b29,
+    #0a0812
+  );
+  background-size: 360% 360%;
+  animation: aurionGradientShift 12s ease infinite;
+}
+
+.aurion-orb-1 {
+  animation: aurionFloatOrb 16s ease-in-out infinite;
+}
+
+.aurion-orb-2 {
+  animation: aurionFloatOrb 20s ease-in-out infinite reverse;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

@@ -3,27 +3,29 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AurionMailLogo } from "@/components/AurionMailLogo";
-import { Mail, ShieldCheck, User, Lock, ArrowRight } from "lucide-react";
+import { User, Lock, ArrowRight, Eye, EyeOff } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("admin@mailhub.local");
-  const [password, setPassword] = useState("admin123");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const submitLogin = async (loginEmail: string, loginPass: string) => {
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     setError(null);
     setLoading(true);
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: loginEmail, password: loginPass }),
+        body: JSON.stringify({ email, password }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Falha ao autenticar.");
+        setError(data.error || "E-mail ou senha inválidos.");
         return;
       }
       router.push(data.redirectTo || "/inbox");
@@ -35,97 +37,75 @@ export default function LoginPage() {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    submitLogin(email, password);
-  };
-
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] flex flex-col items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-slate-800 rounded-2xl shadow-sm p-8 space-y-6">
-        <div className="flex flex-col items-center text-center space-y-2.5">
-          <AurionMailLogo />
-          <p className="text-xs text-[#64748B]">
-            Acesse seu Webmail ou o Painel ADM Central
+    <div className="min-h-screen relative overflow-hidden aurion-animated-bg flex flex-col items-center justify-center p-4">
+      {/* Orbs luminosos em movimento */}
+      <div className="pointer-events-none absolute -top-28 -left-24 w-96 h-96 rounded-full bg-[#8C0052]/30 blur-3xl aurion-orb-1" />
+      <div className="pointer-events-none absolute -bottom-32 -right-24 w-[28rem] h-[28rem] rounded-full bg-[#2563EB]/25 blur-3xl aurion-orb-2" />
+
+      <div className="relative z-10 w-full max-w-md bg-slate-950/65 backdrop-blur-xl border border-white/15 rounded-3xl shadow-2xl p-8 space-y-6">
+        <div className="flex flex-col items-center text-center space-y-3">
+          <AurionMailLogo white />
+          <p className="text-xs text-slate-300/80">
+            Acesse sua caixa de entrada corporativa
           </p>
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-[#FEE2E2] text-[#B91C1C] text-xs font-medium text-center">
+          <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-200 text-xs font-medium text-center">
             {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-[#334155] dark:text-slate-300">
-              E-mail
-            </label>
+            <label className="text-xs font-semibold text-slate-200">E-mail</label>
             <div className="relative">
-              <User className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="seu@dominio.com.br"
-                className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-sm outline-none focus:border-[#2563EB]"
+                placeholder="voce@seudominio.com.br"
+                className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-white/15 bg-white/5 text-white placeholder:text-slate-400 text-sm outline-none focus:border-[#2563EB] focus:bg-white/10 transition-colors"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-[#334155] dark:text-slate-300">
-              Senha
-            </label>
+            <label className="text-xs font-semibold text-slate-200">Senha</label>
             <div className="relative">
-              <Lock className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
-                type="password"
+                type={showPass ? "text" : "password"}
                 required
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-sm outline-none focus:border-[#2563EB]"
+                className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-white/15 bg-white/5 text-white placeholder:text-slate-400 text-sm outline-none focus:border-[#2563EB] focus:bg-white/10 transition-colors"
               />
+              <button
+                type="button"
+                onClick={() => setShowPass(!showPass)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+              >
+                {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1E40AF] text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-semibold shadow-lg shadow-blue-600/25 transition-all cursor-pointer disabled:opacity-50"
           >
-            {loading ? "Entrando..." : "Entrar"}
+            {loading ? "Entrando..." : "Entrar no Webmail"}
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>
-
-        <div className="pt-4 border-t border-[#E2E8F0] dark:border-slate-800 space-y-2.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] text-center">
-            Acesso Rápido (Testar Perfis)
-          </p>
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => submitLogin("admin@mailhub.local", "admin123")}
-              className="flex flex-col items-center gap-1 p-3 rounded-xl border border-[#E2E8F0] dark:border-slate-700 hover:border-[#2563EB] hover:bg-[#EFF6FF]/50 dark:hover:bg-blue-950/30 transition-colors cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4 text-[#2563EB]" />
-              <span className="text-xs font-bold text-[#0F172A] dark:text-white">ADM Central</span>
-              <span className="text-[10px] text-[#64748B]">Acesso total</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => submitLogin("contato@moovatickets.com.br", "moova123")}
-              className="flex flex-col items-center gap-1 p-3 rounded-xl border border-[#E2E8F0] dark:border-slate-700 hover:border-[#2563EB] hover:bg-[#EFF6FF]/50 dark:hover:bg-blue-950/30 transition-colors cursor-pointer"
-            >
-              <Mail className="w-4 h-4 text-[#15803D]" />
-              <span className="text-xs font-bold text-[#0F172A] dark:text-white">Cliente MOOVA</span>
-              <span className="text-[10px] text-[#64748B]">Só Webmail</span>
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );
