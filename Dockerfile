@@ -23,4 +23,4 @@ COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/next.config.ts ./
 
 EXPOSE 3002
-CMD ["npm", "run", "start"]
+CMD ["sh", "-c", "npx prisma db push --skip-generate || true; npm run start"]
