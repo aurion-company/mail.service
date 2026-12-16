@@ -1,0 +1,11 @@
+node_modules
+.next
+out
+.env
+data/
+*.log
+.DS_Store
+.agent/
+.agents/
+.gemini/
+mailcow-dockerized/

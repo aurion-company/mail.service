@@ -1,0 +1,86 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model ApiKey {
+  id             String     @id @default(cuid())
+  name           String
+  systemSlug     String     @unique
+  keyPrefix      String
+  keyHash        String     @unique
+  rateLimitPerMin Int       @default(120)
+  active         Boolean    @default(true)
+  lastUsedAt     DateTime?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  logs           EmailLog[]
+}
+
+model Domain {
+  id              String    @id @default(cuid())
+  name            String    @unique
+  status          String    @default("PENDING") // ACTIVE, PENDING, ERROR
+  routingEnabled  Boolean   @default(true)
+  sendingEnabled  Boolean   @default(true)
+  mxVerified      Boolean   @default(false)
+  spfVerified     Boolean   @default(false)
+  dkimVerified    Boolean   @default(false)
+  dmarcVerified   Boolean   @default(false)
+  dkimSelector    String    @default("mailhub")
+  dkimPublicKey   String?
+  lastCheckedAt   DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  mailboxes       Mailbox[]
+}
+
+model Mailbox {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  displayName   String
+  type          String   @default("PERSONAL") // PERSONAL, SHARED
+  role          String   @default("OWNER")    // OWNER, TEAM_INBOX, SYSTEM
+  status        String   @default("ACTIVE")   // ACTIVE, SUSPENDED
+  quotaMb       Int      @default(5120)
+  usedMb        Int      @default(0)
+  domainId      String
+  domain        Domain   @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model EmailLog {
+  id          String   @id @default(cuid())
+  messageId   String?
+  apiKeyId    String?
+  apiKey      ApiKey?  @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  systemName  String
+  fromEmail   String
+  toEmail     String
+  subject     String
+  htmlBody    String?  @db.Text
+  textBody    String?  @db.Text
+  status      String   @default("QUEUED") // QUEUED, SENT, DELIVERED, BOUNCED, FAILED
+  attempts    Int      @default(0)
+  errorMsg    String?
+  tags        Json?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model WebhookEndpoint {
+  id        String   @id @default(cuid())
+  name      String
+  url       String
+  secret    String
+  events    String[] // ["email.sent", "email.bounced", "email.failed"]
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

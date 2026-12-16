@@ -1,0 +1,57 @@
+services:
+  stalwart:
+    image: stalwartlabs/mail-server:latest
+    container_name: mailhub-stalwart
+    restart: unless-stopped
+    ports:
+      - "25:25"       # SMTP entrada/saída
+      - "465:465"     # SMTPS (SSL)
+      - "587:587"     # Submission (STARTTLS)
+      - "993:993"     # IMAPS
+      - "8080:8080"   # HTTP / JMAP / Admin API Stalwart
+    volumes:
+      - ./data/stalwart:/opt/stalwart-mail
+    networks:
+      - mailhub-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: mailhub-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./data/redis:/data
+    networks:
+      - mailhub-net
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: mailhub-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: mailhub
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-mailhub_secret_2026}
+      POSTGRES_DB: mailhub
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    networks:
+      - mailhub-net
+
+  snappymail:
+    image: djmaze/snappymail:latest
+    container_name: mailhub-snappymail
+    restart: unless-stopped
+    ports:
+      - "8888:8888"   # Webmail SnappyMail (opcional, conecta via IMAP/SMTP no Stalwart)
+    volumes:
+      - ./data/snappymail:/var/lib/snappymail
+    networks:
+      - mailhub-net
+
+networks:
+  mailhub-net:
+    driver: bridge
