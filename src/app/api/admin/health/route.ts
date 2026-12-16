@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 import { prisma } from "@/lib/prisma";
 import { getRedisConnection } from "@/lib/queue";
+import { testStalwartConnection } from "@/lib/stalwart";
 
 interface ServiceCheck {
   id: string;
@@ -105,44 +106,17 @@ export async function GET() {
     }
   }
 
-  // 4. Stalwart Admin API
+  // 4. Stalwart Admin API (JMAP v1)
   {
     const t0 = Date.now();
-    const apiUrl = (
-      process.env.STALWART_API_URL || "https://stalwart.gestaocomercial360.com.br"
-    ).replace(/\/+$/, "");
-    const token = (process.env.STALWART_API_TOKEN || "").trim();
-    const adminUser = (
-      process.env.STALWART_ADMIN_USER || "admin@gestaocomercial360.com.br"
-    ).trim();
-
-    try {
-      if (!token || token === "DEFINIR_TOKEN_API_DO_STALWART") {
-        throw new Error("STALWART_API_TOKEN não configurado");
-      }
-      const encoded = Buffer.from(`${adminUser}:${token}`).toString("base64");
-      const res = await fetch(`${apiUrl}/api/principal?type=domain`, {
-        headers: { Authorization: `Basic ${encoded}` },
-        signal: AbortSignal.timeout(6000),
-      });
-      checks.push({
-        id: "stalwart_api",
-        name: "Stalwart API (Auto-Provision)",
-        ok: res.ok,
-        latencyMs: Date.now() - t0,
-        detail: res.ok
-          ? `HTTP ${res.status} · Autenticado em ${apiUrl}`
-          : `HTTP ${res.status} em ${apiUrl}`,
-      });
-    } catch (err) {
-      checks.push({
-        id: "stalwart_api",
-        name: "Stalwart API (Auto-Provision)",
-        ok: false,
-        latencyMs: Date.now() - t0,
-        detail: err instanceof Error ? err.message.slice(0, 90) : "Erro na API Stalwart",
-      });
-    }
+    const res = await testStalwartConnection();
+    checks.push({
+      id: "stalwart_api",
+      name: "Stalwart API (JMAP v1)",
+      ok: res.ok,
+      latencyMs: Date.now() - t0,
+      detail: res.detail,
+    });
   }
 
   // 5. Cloudflare API

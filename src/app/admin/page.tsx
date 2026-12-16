@@ -344,198 +344,335 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        {/* Grid Principal: Gráfico de Mensagens (esquerda) + Clean Mail & Rejections (direita) */}
-        <div className="grid lg:grid-cols-3 gap-5">
-          {/* Gráfico de Área Empilhada */}
-          <div className="lg:col-span-2 bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-6 flex flex-col justify-between">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
-                  Messages — Tráfego no Período
-                </h2>
-                <p className="text-xs text-[#64748B]">
-                  Volume de mensagens recebidas e enviadas (PostgreSQL + Stalwart)
-                </p>
-              </div>
-              <div className="flex items-center gap-4 text-xs font-medium">
-                <span className="flex items-center gap-1.5 text-[#475569] dark:text-slate-300">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#E11D48]" />
-                  received
-                </span>
-                <span className="flex items-center gap-1.5 text-[#475569] dark:text-slate-300">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#14B8A6]" />
-                  sent
-                </span>
-              </div>
-            </div>
-
-            <div className="relative w-full">
-              <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-auto">
-                {/* Grid horizontal */}
-                {[0, 0.25, 0.5, 0.75, 1].map((pct) => {
-                  const y = padT + innerH * (1 - pct);
-                  const val = Math.round(maxPoint * pct);
-                  return (
-                    <g key={pct}>
-                      <line
-                        x1={padL}
-                        x2={chartW - padR}
-                        y1={y}
-                        y2={y}
-                        stroke="currentColor"
-                        className="text-slate-200 dark:text-slate-800"
-                        strokeDasharray="3 3"
-                      />
-                      <text
-                        x={padL - 6}
-                        y={y + 3}
-                        textAnchor="end"
-                        className="fill-slate-400 text-[9px]"
-                      >
-                        {val}
-                      </text>
-                    </g>
-                  );
-                })}
-
-                {/* Áreas */}
-                {receivedArea && (
-                  <path d={receivedArea} fill="#E11D48" fillOpacity="0.28" />
-                )}
-                {totalArea && (
-                  <path d={totalArea} fill="#14B8A6" fillOpacity="0.32" />
-                )}
-
-                {/* Linhas */}
-                {receivedLine && (
-                  <path
-                    d={receivedLine}
-                    fill="none"
-                    stroke="#E11D48"
-                    strokeWidth="2"
-                  />
-                )}
-                {totalLine && (
-                  <path
-                    d={totalLine}
-                    fill="none"
-                    stroke="#14B8A6"
-                    strokeWidth="2"
-                  />
-                )}
-
-                {/* Eixo X e zonas de hover */}
-                {series.map((s, i) => (
-                  <g key={i}>
-                    {i % 3 === 0 && (
-                      <text
-                        x={xPos(i)}
-                        y={chartH - 6}
-                        textAnchor="middle"
-                        className="fill-slate-400 text-[9px]"
-                      >
-                        {s.label}
-                      </text>
-                    )}
-                    <rect
-                      x={xPos(i) - innerW / Math.max(series.length * 2, 1)}
-                      y={padT}
-                      width={innerW / Math.max(series.length, 1)}
-                      height={innerH}
-                      fill="transparent"
-                      onMouseEnter={() => setHoverIdx(i)}
-                      onMouseLeave={() => setHoverIdx(null)}
-                    />
-                    {hoverIdx === i && (
-                      <circle
-                        cx={xPos(i)}
-                        cy={yPos(s.received + s.sent)}
-                        r="4"
-                        fill="#14B8A6"
-                        stroke="#FFFFFF"
-                        strokeWidth="1.5"
-                      />
-                    )}
-                  </g>
-                ))}
-              </svg>
-
-              {hoverIdx !== null && series[hoverIdx] && (
-                <div className="mt-2 flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 text-xs">
-                  <span className="font-semibold text-[#0F172A] dark:text-white">
-                    {series[hoverIdx].label}
-                  </span>
-                  <div className="flex items-center gap-4">
-                    <span className="text-[#E11D48] font-medium">
-                      Recebidas: {series[hoverIdx].received}
+        {/* Conteúdo dinâmico por Aba */}
+        {activeTab === "overview" && (
+          <>
+            {/* Grid Principal: Gráfico de Mensagens (esquerda) + Clean Mail & Rejections (direita) */}
+            <div className="grid lg:grid-cols-3 gap-5">
+              {/* Gráfico de Área Empilhada */}
+              <div className="lg:col-span-2 bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-6 flex flex-col justify-between">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
+                      Mensagens — Tráfego no Período
+                    </h2>
+                    <p className="text-xs text-[#64748B]">
+                      Volume de mensagens recebidas e enviadas (PostgreSQL + Stalwart)
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-4 text-xs font-medium">
+                    <span className="flex items-center gap-1.5 text-[#475569] dark:text-slate-300">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#E11D48]" />
+                      recebidas
                     </span>
-                    <span className="text-[#14B8A6] font-medium">
-                      Enviadas: {series[hoverIdx].sent}
+                    <span className="flex items-center gap-1.5 text-[#475569] dark:text-slate-300">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#14B8A6]" />
+                      enviadas
                     </span>
                   </div>
                 </div>
-              )}
-            </div>
-          </div>
 
-          {/* Coluna Direita: Clean Mail + Rejections */}
-          <div className="space-y-5">
-            {/* Clean Mail */}
-            <div className="bg-gradient-to-br from-rose-50/80 to-white dark:from-[#2B101A] dark:to-[#111827] border border-rose-200/70 dark:border-rose-900/40 rounded-2xl p-5 space-y-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#8C0052] dark:text-rose-300">
-                <ShieldCheck className="w-4 h-4" />
-                Clean mail
-              </div>
-              <p className="text-4xl font-extrabold text-[#0F172A] dark:text-white tracking-tight">
-                {data ? `${data.cleanMailPct}%` : "100%"}
-              </p>
-              <p className="text-xs text-[#64748B] dark:text-slate-400">
-                Proporção de mensagens legítimas entregues sem bounce ou spam no período.
-              </p>
-            </div>
+                <div className="relative w-full">
+                  <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-auto">
+                    {[0, 0.25, 0.5, 0.75, 1].map((pct) => {
+                      const y = padT + innerH * (1 - pct);
+                      const val = Math.round(maxPoint * pct);
+                      return (
+                        <g key={pct}>
+                          <line
+                            x1={padL}
+                            x2={chartW - padR}
+                            y1={y}
+                            y2={y}
+                            stroke="currentColor"
+                            className="text-slate-200 dark:text-slate-800"
+                            strokeDasharray="3 3"
+                          />
+                          <text
+                            x={padL - 6}
+                            y={y + 3}
+                            textAnchor="end"
+                            className="fill-slate-400 text-[9px]"
+                          >
+                            {val}
+                          </text>
+                        </g>
+                      );
+                    })}
 
-            {/* Rejections */}
-            <div className="bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-5 space-y-3.5">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-xs font-bold text-[#0F172A] dark:text-white">
-                  <ShieldAlert className="w-4 h-4 text-[#E11D48]" />
-                  Rejections & Segurança
-                </span>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[#64748B]">
-                  {range}
-                </span>
-              </div>
+                    {receivedArea && (
+                      <path d={receivedArea} fill="#E11D48" fillOpacity="0.28" />
+                    )}
+                    {totalArea && (
+                      <path d={totalArea} fill="#14B8A6" fillOpacity="0.32" />
+                    )}
+                    {receivedLine && (
+                      <path
+                        d={receivedLine}
+                        fill="none"
+                        stroke="#E11D48"
+                        strokeWidth="2"
+                      />
+                    )}
+                    {totalLine && (
+                      <path
+                        d={totalLine}
+                        fill="none"
+                        stroke="#14B8A6"
+                        strokeWidth="2"
+                      />
+                    )}
 
-              <div className="space-y-2.5">
-                {(data?.rejections || []).map((item) => {
-                  const widthPct =
-                    item.count > 0
-                      ? Math.max(8, Math.round((item.count / maxRejection) * 100))
-                      : 0;
-                  return (
-                    <div key={item.label} className="grid grid-cols-12 items-center gap-2 text-xs">
-                      <span className="col-span-5 text-[#475569] dark:text-slate-300 truncate">
-                        {item.label}
-                      </span>
-                      <div className="col-span-5 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all"
-                          style={{
-                            width: `${widthPct}%`,
-                            backgroundColor: item.color,
-                          }}
+                    {series.map((s, i) => (
+                      <g key={i}>
+                        {i % 3 === 0 && (
+                          <text
+                            x={xPos(i)}
+                            y={chartH - 6}
+                            textAnchor="middle"
+                            className="fill-slate-400 text-[9px]"
+                          >
+                            {s.label}
+                          </text>
+                        )}
+                        <rect
+                          x={xPos(i) - innerW / Math.max(series.length * 2, 1)}
+                          y={padT}
+                          width={innerW / Math.max(series.length, 1)}
+                          height={innerH}
+                          fill="transparent"
+                          onMouseEnter={() => setHoverIdx(i)}
+                          onMouseLeave={() => setHoverIdx(null)}
                         />
-                      </div>
-                      <span className="col-span-2 text-right font-semibold text-[#0F172A] dark:text-white">
-                        {item.count}
+                        {hoverIdx === i && (
+                          <circle
+                            cx={xPos(i)}
+                            cy={yPos(s.received + s.sent)}
+                            r="4"
+                            fill="#14B8A6"
+                            stroke="#FFFFFF"
+                            strokeWidth="1.5"
+                          />
+                        )}
+                      </g>
+                    ))}
+                  </svg>
+
+                  {hoverIdx !== null && series[hoverIdx] && (
+                    <div className="mt-2 flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 text-xs">
+                      <span className="font-semibold text-[#0F172A] dark:text-white">
+                        {series[hoverIdx].label}
                       </span>
+                      <div className="flex items-center gap-4">
+                        <span className="text-[#E11D48] font-medium">
+                          Recebidas: {series[hoverIdx].received}
+                        </span>
+                        <span className="text-[#14B8A6] font-medium">
+                          Enviadas: {series[hoverIdx].sent}
+                        </span>
+                      </div>
                     </div>
-                  );
-                })}
+                  )}
+                </div>
+              </div>
+
+              {/* Coluna Direita: Clean Mail + Rejections */}
+              <div className="space-y-5">
+                <div className="bg-gradient-to-br from-rose-50/80 to-white dark:from-[#2B101A] dark:to-[#111827] border border-rose-200/70 dark:border-rose-900/40 rounded-2xl p-5 space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#8C0052] dark:text-rose-300">
+                    <ShieldCheck className="w-4 h-4" />
+                    Clean mail
+                  </div>
+                  <p className="text-4xl font-extrabold text-[#0F172A] dark:text-white tracking-tight">
+                    {data ? `${data.cleanMailPct}%` : "100%"}
+                  </p>
+                  <p className="text-xs text-[#64748B] dark:text-slate-400">
+                    Proporção de mensagens legítimas entregues sem bounce ou spam no período.
+                  </p>
+                </div>
+
+                <div className="bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-5 space-y-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-2 text-xs font-bold text-[#0F172A] dark:text-white">
+                      <ShieldAlert className="w-4 h-4 text-[#E11D48]" />
+                      Rejeições & Segurança
+                    </span>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[#64748B]">
+                      {range}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {(data?.rejections || []).map((item) => {
+                      const widthPct =
+                        item.count > 0
+                          ? Math.max(8, Math.round((item.count / maxRejection) * 100))
+                          : 0;
+                      return (
+                        <div key={item.label} className="grid grid-cols-12 items-center gap-2 text-xs">
+                          <span className="col-span-5 text-[#475569] dark:text-slate-300 truncate">
+                            {item.label}
+                          </span>
+                          <div className="col-span-5 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{
+                                width: `${widthPct}%`,
+                                backgroundColor: item.color,
+                              }}
+                            />
+                          </div>
+                          <span className="col-span-2 text-right font-semibold text-[#0F172A] dark:text-white">
+                            {item.count}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
+        {activeTab === "delivery" && (
+          <div className="bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-6 space-y-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-[#0F172A] dark:text-white">
+                  Entrega & Fila Transacional (SMTP 465 + BullMQ)
+                </h2>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Resumo de entregas, latência do motor SMTP e acesso direto aos logs completos.
+                </p>
+              </div>
+              <Link
+                href="/admin/logs"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1E40AF] text-white text-xs font-semibold"
+              >
+                Abrir Monitor de Disparos
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+            <div className="grid md:grid-cols-3 gap-4">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-[#E2E8F0] dark:border-slate-800">
+                <p className="text-xs text-[#64748B]">Servidor SMTP de Saída</p>
+                <p className="text-sm font-bold text-[#0F172A] dark:text-white mt-1">
+                  46.224.103.31:465 (SSL/TLS)
+                </p>
+                <p className="text-[11px] text-[#15803D] mt-1">Mail-Tester: 9.5 / 10</p>
+              </div>
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-[#E2E8F0] dark:border-slate-800">
+                <p className="text-xs text-[#64748B]">Taxa de Limpeza / Entrega</p>
+                <p className="text-sm font-bold text-[#0F172A] dark:text-white mt-1">
+                  {data?.cleanMailPct ?? 100}% entregues com sucesso
+                </p>
+                <p className="text-[11px] text-[#64748B] mt-1">
+                  {data?.kpis.pendingMessages ?? 0} pendentes na fila BullMQ
+                </p>
+              </div>
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-[#E2E8F0] dark:border-slate-800">
+                <p className="text-xs text-[#64748B]">Reverse DNS (PTR Hetzner)</p>
+                <p className="text-sm font-bold text-[#0F172A] dark:text-white mt-1">
+                  stalwart.gestaocomercial360.com.br
+                </p>
+                <p className="text-[11px] text-[#15803D] mt-1">Alinhado com SPF + DKIM + DMARC</p>
               </div>
             </div>
           </div>
-        </div>
+        )}
+
+        {activeTab === "security" && (
+          <div className="bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-6 space-y-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-[#0F172A] dark:text-white">
+                  Segurança, Autenticação DNS & Proteção Anti-Spam
+                </h2>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Monitoramento de rejeições, proteção DMARC e assinaturas criptográficas DKIM.
+                </p>
+              </div>
+              <Link
+                href="/admin/domains"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1E40AF] text-white text-xs font-semibold"
+              >
+                Auditar Domínios & DNS
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+            <div className="grid md:grid-cols-2 gap-4">
+              {(data?.rejections || []).map((item) => (
+                <div
+                  key={item.label}
+                  className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-[#E2E8F0] dark:border-slate-800 flex items-center justify-between"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    <span className="text-sm font-semibold text-[#0F172A] dark:text-white">
+                      {item.label}
+                    </span>
+                  </div>
+                  <span className="text-sm font-bold text-[#0F172A] dark:text-white">
+                    {item.count}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {activeTab === "storage" && (
+          <div className="bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-6 space-y-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-[#0F172A] dark:text-white">
+                  Armazenamento de E-mails & Anexos (Cloudflare R2 S3)
+                </h2>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Todos os corpos e anexos pesados são armazenados no bucket S3 sem lotar o SSD da VPS 1.
+                </p>
+              </div>
+              <Link
+                href="/admin/mailboxes"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1E40AF] text-white text-xs font-semibold"
+              >
+                Gerenciar Cotas
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+            <div className="grid md:grid-cols-3 gap-4">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-[#E2E8F0] dark:border-slate-800">
+                <p className="text-xs text-[#64748B]">Bucket Cloudflare R2</p>
+                <p className="text-sm font-bold text-[#0F172A] dark:text-white mt-1 font-mono">
+                  mail-aurionservice
+                </p>
+                <p className="text-[11px] text-[#15803D] mt-1">Região: auto · Egress grátis</p>
+              </div>
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-[#E2E8F0] dark:border-slate-800">
+                <p className="text-xs text-[#64748B]">Índices & Metadados (VPS 1)</p>
+                <p className="text-sm font-bold text-[#0F172A] dark:text-white mt-1">
+                  RocksDB (/var/lib/stalwart)
+                </p>
+                <p className="text-[11px] text-[#64748B] mt-1">
+                  Memória em uso: {data?.kpis.serverMemoryMb ?? 0} MB
+                </p>
+              </div>
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-[#E2E8F0] dark:border-slate-800">
+                <p className="text-xs text-[#64748B]">Caixas Provisionadas</p>
+                <p className="text-sm font-bold text-[#0F172A] dark:text-white mt-1">
+                  {data?.counts.mailboxes ?? 0} caixa(s) ativa(s)
+                </p>
+                <p className="text-[11px] text-[#64748B] mt-1">
+                  Cotas configuráveis por conta (1 GB a 50 GB)
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Atalhos Rápidos Multi-Tenant + Serviços da VPS 1 */}
         <div className="grid md:grid-cols-3 gap-4">
