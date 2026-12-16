@@ -1,0 +1,44 @@
+/* Tema AurionMail para SnappyMail */
+body, #rl-bg {
+  background: #F8FAFC !important;
+  background-image: none !important;
+  font-family: Inter, system-ui, -apple-system, sans-serif !important;
+  color: #0F172A !important;
+}
+
+.LoginView .loginForm {
+  background: #FFFFFF !important;
+  border: 1px solid #E2E8F0 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 4px 24px rgba(15, 23, 42, 0.06) !important;
+  padding: 32px !important;
+}
+
+.LoginView .loginForm input[type="email"],
+.LoginView .loginForm input[type="text"],
+.LoginView .loginForm input[type="password"] {
+  background: #FFFFFF !important;
+  border: 1px solid #E2E8F0 !important;
+  border-radius: 12px !important;
+  color: #0F172A !important;
+}
+
+.LoginView .loginForm input:focus {
+  border-color: #2563EB !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15) !important;
+}
+
+.LoginView .loginForm .buttonLogin,
+.btn-primary,
+button[type="submit"] {
+  background: #2563EB !important;
+  border: none !important;
+  border-radius: 12px !important;
+  color: #FFFFFF !important;
+  font-weight: 600 !important;
+}
+
+.LoginView .loginForm .buttonLogin:hover,
+.btn-primary:hover {
+  background: #1E40AF !important;
+}
