@@ -1,23 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/store";
+import { prisma } from "@/lib/prisma";
+import { sendViaStalwartSmtp } from "@/lib/smtp";
 import { enqueueEmail } from "@/lib/queue";
 
-function validateBearer(req: NextRequest) {
+async function validateBearer(req: NextRequest) {
   const auth = req.headers.get("authorization") || "";
   if (!auth.startsWith("Bearer ")) return null;
   const token = auth.slice(7).trim();
   if (!token) return null;
+
+  try {
+    const dbKeys = await prisma.apiKey.findMany({ where: { active: true } });
+    const matchedDb = dbKeys.find((k) => token.startsWith(k.keyPrefix));
+    if (matchedDb) {
+      return { id: matchedDb.id, name: matchedDb.name, fromDb: true };
+    }
+  } catch {
+    // Fallback para store em memória
+  }
+
   const store = getStore();
-  // Aceita qualquer chave cadastrada que comece com o prefixo ou chave demo
   const matched = store.apiKeys.find(
     (k) => k.active && (token.startsWith(k.keyPrefix) || token === k.rawKeyPreview)
   );
-  return matched || null;
+  return matched ? { id: matched.id, name: matched.name, fromDb: false } : null;
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const apiKey = validateBearer(req);
+    const apiKey = await validateBearer(req);
     const body = await req.json();
     const { from, to, cc, bcc, subject, html, text, tags, metadata, internalWebmail } = body;
 
@@ -35,48 +47,98 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const store = getStore();
-    const id = `log_${Date.now()}`;
     const toStr = Array.isArray(to) ? to.join(", ") : String(to);
-    const systemName = apiKey ? apiKey.name : "Webmail MailHub";
+    const systemName = apiKey ? apiKey.name : "Webmail AurionMail";
+    const id = `log_${Date.now()}`;
 
-    const queueResult = await enqueueEmail({
-      logId: id,
+    // Envia diretamente pelo Stalwart SMTP (porta 465 SSL/TLS) para entrega imediata
+    const smtpRes = await sendViaStalwartSmtp({
       from,
       to,
       cc,
       bcc,
       subject,
-      html,
+      html: html || `<p>${text || ""}</p>`,
       text,
-      systemName,
     });
 
-    const newLog = {
-      id,
-      messageId: `<${id}@${from.split("@")[1] || "mailhub.local"}>`,
-      apiKeyId: apiKey?.id || null,
-      systemName,
-      fromEmail: from,
-      toEmail: toStr,
-      subject,
-      htmlBody: html || `<p>${text || ""}</p>`,
-      textBody: text || "",
-      status: queueResult.queued ? ("QUEUED" as const) : ("SENT" as const),
-      attempts: queueResult.queued ? 0 : 1,
-      errorMsg: null,
-      tags: tags || {},
-      metadata: metadata || {},
-      createdAt: new Date().toISOString(),
-    };
-
-    store.logs.unshift(newLog);
-    if (apiKey) {
-      apiKey.sentToday += 1;
-      apiKey.lastUsedAt = new Date().toISOString();
+    // Se o SMTP direto não estiver disponível, enfileira no BullMQ (Redis)
+    let queuedInBullMQ = false;
+    if (!smtpRes.sent) {
+      const qRes = await enqueueEmail({
+        logId: id,
+        from,
+        to,
+        cc,
+        bcc,
+        subject,
+        html,
+        text,
+        systemName,
+      });
+      queuedInBullMQ = qRes.queued;
     }
 
-    // Também registra em Enviados no Webmail
+    const status = smtpRes.sent
+      ? "SENT"
+      : queuedInBullMQ
+      ? "QUEUED"
+      : "FAILED";
+
+    const messageId =
+      smtpRes.messageId || `<${id}@${from.split("@")[1] || "gestaocomercial360.com.br"}>`;
+
+    // Persiste no PostgreSQL via Prisma (se conectado)
+    let persistedId = id;
+    try {
+      const created = await prisma.emailLog.create({
+        data: {
+          messageId,
+          apiKeyId: apiKey?.fromDb ? apiKey.id : null,
+          systemName,
+          fromEmail: from,
+          toEmail: toStr,
+          subject,
+          htmlBody: html || `<p>${text || ""}</p>`,
+          textBody: text || "",
+          status,
+          attempts: smtpRes.sent ? 1 : 0,
+          errorMsg: smtpRes.sent ? null : smtpRes.error || null,
+          tags: tags || {},
+          metadata: metadata || {},
+        },
+      });
+      persistedId = created.id;
+      if (apiKey?.fromDb) {
+        await prisma.apiKey.update({
+          where: { id: apiKey.id },
+          data: { lastUsedAt: new Date() },
+        });
+      }
+    } catch {
+      // Fallback em memória
+      const store = getStore();
+      store.logs.unshift({
+        id,
+        messageId,
+        apiKeyId: apiKey?.id || null,
+        systemName,
+        fromEmail: from,
+        toEmail: toStr,
+        subject,
+        htmlBody: html || `<p>${text || ""}</p>`,
+        textBody: text || "",
+        status,
+        attempts: smtpRes.sent ? 1 : 0,
+        errorMsg: smtpRes.sent ? null : smtpRes.error || null,
+        tags: tags || {},
+        metadata: metadata || {},
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    // Registra na pasta Enviados do Webmail
+    const store = getStore();
     store.messages.unshift({
       id: `msg_${Date.now()}`,
       mailbox: from,
@@ -97,12 +159,14 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(
       {
-        id: newLog.id,
-        messageId: newLog.messageId,
-        status: newLog.status,
-        queuedInBullMQ: queueResult.queued,
+        id: persistedId,
+        messageId,
+        status,
+        sentViaStalwart: smtpRes.sent,
+        queuedInBullMQ,
+        error: smtpRes.sent ? undefined : smtpRes.error,
       },
-      { status: 202 }
+      { status: smtpRes.sent || queuedInBullMQ ? 202 : 502 }
     );
   } catch (err) {
     return NextResponse.json(

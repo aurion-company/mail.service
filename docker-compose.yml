@@ -1,6 +1,6 @@
 services:
   stalwart:
-    image: stalwartlabs/mail-server:latest
+    image: stalwartlabs/stalwart:latest
     container_name: mailhub-stalwart
     restart: unless-stopped
     ports:
@@ -10,7 +10,9 @@ services:
       - "993:993"     # IMAPS
       - "8080:8080"   # HTTP / JMAP / Admin API Stalwart
     volumes:
-      - ./data/stalwart:/opt/stalwart-mail
+      - ./data/stalwart/opt:/opt/stalwart
+      - ./data/stalwart/etc:/etc/stalwart
+      - ./data/stalwart/var:/var/lib/stalwart
     networks:
       - mailhub-net
 

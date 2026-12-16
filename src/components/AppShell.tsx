@@ -118,7 +118,10 @@ export function AppShell({ children, rightSlot, centerSlot }: AppShellProps) {
           {rightSlot}
           {isAdmin && (
             <a
-              href="http://localhost:8888"
+              href={
+                process.env.NEXT_PUBLIC_SNAPPYMAIL_URL ||
+                "http://46.224.103.31:8888"
+              }
               target="_blank"
               rel="noreferrer"
               title="Abrir SnappyMail (porta 8888)"

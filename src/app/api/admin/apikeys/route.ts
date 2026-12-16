@@ -1,9 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore, generateApiKey } from "@/lib/store";
+import { prisma } from "@/lib/prisma";
 
 export async function GET() {
-  const store = getStore();
-  return NextResponse.json({ apiKeys: store.apiKeys });
+  try {
+    const dbKeys = await prisma.apiKey.findMany({
+      include: { _count: { select: { logs: true } } },
+      orderBy: { createdAt: "desc" },
+    });
+    if (dbKeys.length > 0) {
+      return NextResponse.json({
+        apiKeys: dbKeys.map((k) => ({
+          id: k.id,
+          name: k.name,
+          systemSlug: k.systemSlug,
+          keyPrefix: k.keyPrefix,
+          rawKeyPreview: `${k.keyPrefix}••••`,
+          rateLimitPerMin: k.rateLimitPerMin,
+          active: k.active,
+          sentToday: k._count.logs,
+          lastUsedAt: k.lastUsedAt?.toISOString() || null,
+          createdAt: k.createdAt.toISOString(),
+        })),
+      });
+    }
+  } catch {
+    // Fallback em memória
+  }
+
+  return NextResponse.json({ apiKeys: getStore().apiKeys });
 }
 
 export async function POST(req: NextRequest) {
@@ -14,40 +39,76 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Informe nome e slug do sistema" }, { status: 400 });
   }
 
-  const store = getStore();
   const generated = generateApiKey(systemSlug);
 
-  const newKey = {
-    id: `key_${Date.now()}`,
-    name: String(name).trim(),
-    systemSlug: String(systemSlug).trim().toLowerCase(),
-    keyPrefix: generated.prefix,
-    rawKeyPreview: generated.preview,
-    rateLimitPerMin: Number(rateLimitPerMin) || 120,
-    active: true,
-    sentToday: 0,
-    lastUsedAt: null,
-    createdAt: new Date().toISOString(),
-  };
-
-  store.apiKeys.unshift(newKey);
-  return NextResponse.json(
-    {
-      apiKey: newKey,
-      secretKeyOnce: generated.fullKey,
-    },
-    { status: 201 }
-  );
+  try {
+    const created = await prisma.apiKey.create({
+      data: {
+        name: String(name).trim(),
+        systemSlug: String(systemSlug).trim().toLowerCase(),
+        keyPrefix: generated.prefix,
+        keyHash: generated.hash,
+        rateLimitPerMin: Number(rateLimitPerMin) || 120,
+        active: true,
+      },
+    });
+    return NextResponse.json(
+      {
+        apiKey: {
+          id: created.id,
+          name: created.name,
+          systemSlug: created.systemSlug,
+          keyPrefix: created.keyPrefix,
+          rawKeyPreview: generated.preview,
+          rateLimitPerMin: created.rateLimitPerMin,
+          active: created.active,
+          sentToday: 0,
+          lastUsedAt: null,
+          createdAt: created.createdAt.toISOString(),
+        },
+        secretKeyOnce: generated.fullKey,
+      },
+      { status: 201 }
+    );
+  } catch {
+    const store = getStore();
+    const newKey = {
+      id: `key_${Date.now()}`,
+      name: String(name).trim(),
+      systemSlug: String(systemSlug).trim().toLowerCase(),
+      keyPrefix: generated.prefix,
+      rawKeyPreview: generated.preview,
+      rateLimitPerMin: Number(rateLimitPerMin) || 120,
+      active: true,
+      sentToday: 0,
+      lastUsedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    store.apiKeys.unshift(newKey);
+    return NextResponse.json(
+      {
+        apiKey: newKey,
+        secretKeyOnce: generated.fullKey,
+      },
+      { status: 201 }
+    );
+  }
 }
 
 export async function DELETE(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const id = searchParams.get("id");
-  const store = getStore();
-  const idx = store.apiKeys.findIndex((k) => k.id === id);
-  if (idx === -1) {
-    return NextResponse.json({ error: "API Key não encontrada" }, { status: 404 });
+  const id = searchParams.get("id") || "";
+
+  try {
+    await prisma.apiKey.delete({ where: { id } });
+    return NextResponse.json({ deleted: true });
+  } catch {
+    const store = getStore();
+    const idx = store.apiKeys.findIndex((k) => k.id === id);
+    if (idx === -1) {
+      return NextResponse.json({ error: "API Key não encontrada" }, { status: 404 });
+    }
+    store.apiKeys.splice(idx, 1);
+    return NextResponse.json({ deleted: true });
   }
-  store.apiKeys.splice(idx, 1);
-  return NextResponse.json({ deleted: true });
 }

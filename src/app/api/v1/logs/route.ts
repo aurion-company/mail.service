@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/store";
+import { prisma } from "@/lib/prisma";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -7,8 +8,40 @@ export async function GET(req: NextRequest) {
   const status = searchParams.get("status");
   const q = (searchParams.get("q") || "").toLowerCase();
 
-  const store = getStore();
-  let logs = store.logs;
+  let logs: {
+    id: string;
+    messageId: string | null;
+    apiKeyId: string | null;
+    systemName: string;
+    fromEmail: string;
+    toEmail: string;
+    subject: string;
+    htmlBody: string | null;
+    textBody: string | null;
+    status: string;
+    attempts: number;
+    errorMsg: string | null;
+    tags: unknown;
+    metadata: unknown;
+    createdAt: string;
+  }[] = [];
+
+  try {
+    const dbLogs = await prisma.emailLog.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
+    if (dbLogs.length > 0) {
+      logs = dbLogs.map((l) => ({
+        ...l,
+        createdAt: l.createdAt.toISOString(),
+      }));
+    } else {
+      logs = getStore().logs;
+    }
+  } catch {
+    logs = getStore().logs;
+  }
 
   if (system && system !== "all") {
     logs = logs.filter(

@@ -140,10 +140,22 @@ export default function AdminDashboardPage() {
           </h2>
           <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-3">
             {[
-              { name: "Stalwart Mail Server", desc: "SMTP / IMAP / JMAP · :8080", url: "http://localhost:8080" },
-              { name: "BullMQ + Redis", desc: "Fila outgoing-emails · :6379", url: null },
+              {
+                name: "Stalwart Mail Server",
+                desc: "SMTP 465 / IMAPS 993 / R2",
+                url:
+                  process.env.NEXT_PUBLIC_STALWART_URL ||
+                  "https://stalwart.gestaocomercial360.com.br",
+              },
+              { name: "BullMQ + Redis 8", desc: "Fila outgoing-emails · :6379", url: null },
               { name: "PostgreSQL 16", desc: "Logs & API Keys · :5432", url: null },
-              { name: "SnappyMail", desc: "Webmail auxiliar · :8888", url: "http://localhost:8888" },
+              {
+                name: "SnappyMail",
+                desc: "Webmail auxiliar · :8888",
+                url:
+                  process.env.NEXT_PUBLIC_SNAPPYMAIL_URL ||
+                  "http://46.224.103.31:8888",
+              },
             ].map((svc) => (
               <div
                 key={svc.name}

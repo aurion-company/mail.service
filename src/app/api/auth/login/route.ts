@@ -17,14 +17,15 @@ export async function POST(req: NextRequest) {
   if (
     (email === "admin@mailhub.local" ||
       email === "admin@gestaocomercial360.com.br" ||
-      email === "felipe@gestaocomercial360.com.br") &&
+      email === "felipe@gestaocomercial360.com.br" ||
+      email === "fellipe@gestaocomercial360.com.br") &&
     (password === "admin123" || password === "Corttex$$2o27@@")
   ) {
     user = {
       email,
       name:
-        email === "felipe@gestaocomercial360.com.br"
-          ? "Felipe Azevedo"
+        email.startsWith("felipe@") || email.startsWith("fellipe@")
+          ? "Fellipe Matheus"
           : "Admin Gestão 360",
       role: "SUPER_ADMIN",
       allowedMailboxes: ["*"],

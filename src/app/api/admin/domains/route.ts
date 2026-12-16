@@ -1,14 +1,51 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/store";
+import { prisma } from "@/lib/prisma";
 import { syncDomainToStalwart } from "@/lib/stalwart";
 
 export async function GET() {
-  const store = getStore();
-  return NextResponse.json({
-    domains: store.domains,
-    vpsPublicIp: process.env.VPS_PUBLIC_IP || "185.209.176.42",
-    mailHostname: process.env.VPS_MAIL_HOSTNAME || "mail.gestaocomercial360.com.br",
-  });
+  const vpsPublicIp = process.env.VPS_PUBLIC_IP || "46.224.103.31";
+  const mailHostname = process.env.VPS_MAIL_HOSTNAME || "stalwart.gestaocomercial360.com.br";
+
+  try {
+    let dbDomains = await prisma.domain.findMany({ orderBy: { createdAt: "desc" } });
+    if (dbDomains.length === 0) {
+      // Seed inicial no PostgreSQL na primeira execução
+      for (const d of getStore().domains) {
+        await prisma.domain.create({
+          data: {
+            name: d.name,
+            status: d.status,
+            routingEnabled: d.routingEnabled,
+            sendingEnabled: d.sendingEnabled,
+            mxVerified: d.mxVerified,
+            spfVerified: d.spfVerified,
+            dkimVerified: d.dkimVerified,
+            dmarcVerified: d.dmarcVerified,
+            dkimSelector: d.dkimSelector,
+            dkimPublicKey: d.dkimPublicKey,
+            lastCheckedAt: new Date(d.lastCheckedAt),
+          },
+        });
+      }
+      dbDomains = await prisma.domain.findMany({ orderBy: { createdAt: "desc" } });
+    }
+    return NextResponse.json({
+      domains: dbDomains.map((d) => ({
+        ...d,
+        dkimPublicKey: d.dkimPublicKey || "",
+        lastCheckedAt: (d.lastCheckedAt || d.updatedAt).toISOString(),
+      })),
+      vpsPublicIp,
+      mailHostname,
+    });
+  } catch {
+    return NextResponse.json({
+      domains: getStore().domains,
+      vpsPublicIp,
+      mailHostname,
+    });
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -19,41 +56,72 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Domínio inválido" }, { status: 400 });
   }
 
-  const store = getStore();
-  if (store.domains.some((d) => d.name === rawName)) {
-    return NextResponse.json({ error: "Domínio já cadastrado" }, { status: 409 });
-  }
-
   const stalwart = await syncDomainToStalwart(rawName);
-  const newDomain = {
-    id: `dom_${Date.now()}`,
-    name: rawName,
-    status: "PENDING" as const,
-    routingEnabled: true,
-    sendingEnabled: true,
-    mxVerified: false,
-    spfVerified: false,
-    dkimVerified: false,
-    dmarcVerified: false,
-    dkimSelector: "mailhub",
-    dkimPublicKey:
-      stalwart.dkimPublicKey ||
-      `v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA${Buffer.from(rawName).toString("base64").replace(/=/g, "")}MailHubIDAQAB`,
-    lastCheckedAt: new Date().toISOString(),
-  };
+  const dkimPublicKey =
+    stalwart.dkimPublicKey ||
+    `v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA${Buffer.from(rawName).toString("base64").replace(/=/g, "")}MailHubIDAQAB`;
 
-  store.domains.unshift(newDomain);
-  return NextResponse.json({ domain: newDomain, stalwartSynced: stalwart.synced }, { status: 201 });
+  try {
+    const created = await prisma.domain.create({
+      data: {
+        name: rawName,
+        status: "PENDING",
+        routingEnabled: true,
+        sendingEnabled: true,
+        dkimSelector: "mailhub",
+        dkimPublicKey,
+        lastCheckedAt: new Date(),
+      },
+    });
+    return NextResponse.json(
+      {
+        domain: {
+          ...created,
+          dkimPublicKey: created.dkimPublicKey || "",
+          lastCheckedAt: (created.lastCheckedAt || created.createdAt).toISOString(),
+        },
+        stalwartSynced: stalwart.synced,
+      },
+      { status: 201 }
+    );
+  } catch {
+    const store = getStore();
+    if (store.domains.some((d) => d.name === rawName)) {
+      return NextResponse.json({ error: "Domínio já cadastrado" }, { status: 409 });
+    }
+    const newDomain = {
+      id: `dom_${Date.now()}`,
+      name: rawName,
+      status: "PENDING" as const,
+      routingEnabled: true,
+      sendingEnabled: true,
+      mxVerified: false,
+      spfVerified: false,
+      dkimVerified: false,
+      dmarcVerified: false,
+      dkimSelector: "mailhub",
+      dkimPublicKey,
+      lastCheckedAt: new Date().toISOString(),
+    };
+    store.domains.unshift(newDomain);
+    return NextResponse.json({ domain: newDomain, stalwartSynced: stalwart.synced }, { status: 201 });
+  }
 }
 
 export async function DELETE(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const id = searchParams.get("id");
-  const store = getStore();
-  const idx = store.domains.findIndex((d) => d.id === id);
-  if (idx === -1) {
-    return NextResponse.json({ error: "Domínio não encontrado" }, { status: 404 });
+  const id = searchParams.get("id") || "";
+
+  try {
+    await prisma.domain.delete({ where: { id } });
+    return NextResponse.json({ deleted: true });
+  } catch {
+    const store = getStore();
+    const idx = store.domains.findIndex((d) => d.id === id);
+    if (idx === -1) {
+      return NextResponse.json({ error: "Domínio não encontrado" }, { status: 404 });
+    }
+    store.domains.splice(idx, 1);
+    return NextResponse.json({ deleted: true });
   }
-  store.domains.splice(idx, 1);
-  return NextResponse.json({ deleted: true });
 }

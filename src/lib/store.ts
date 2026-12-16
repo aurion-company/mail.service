@@ -232,8 +232,8 @@ function createInitialStore(): MemoryStore {
       },
       {
         id: "mbx_10",
-        email: "felipe@gestaocomercial360.com.br",
-        displayName: "Felipe Azevedo",
+        email: "fellipe@gestaocomercial360.com.br",
+        displayName: "Fellipe Matheus",
         type: "PERSONAL",
         role: "OWNER",
         status: "ACTIVE",
