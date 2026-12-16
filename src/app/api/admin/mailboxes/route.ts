@@ -9,27 +9,23 @@ export async function GET() {
       include: { domain: true },
       orderBy: { createdAt: "desc" },
     });
-    if (dbMailboxes.length > 0) {
-      return NextResponse.json({
-        mailboxes: dbMailboxes.map((m) => ({
-          id: m.id,
-          email: m.email,
-          displayName: m.displayName,
-          type: m.type,
-          role: m.role,
-          status: m.status,
-          quotaMb: m.quotaMb,
-          usedMb: m.usedMb,
-          domainName: m.domain.name,
-          createdAt: m.createdAt.toISOString(),
-        })),
-      });
-    }
+    return NextResponse.json({
+      mailboxes: dbMailboxes.map((m) => ({
+        id: m.id,
+        email: m.email,
+        displayName: m.displayName,
+        type: m.type,
+        role: m.role,
+        status: m.status,
+        quotaMb: m.quotaMb,
+        usedMb: m.usedMb,
+        domainName: m.domain.name,
+        createdAt: m.createdAt.toISOString(),
+      })),
+    });
   } catch {
-    // Fallback para store em memória
+    return NextResponse.json({ mailboxes: getStore().mailboxes });
   }
-
-  return NextResponse.json({ mailboxes: getStore().mailboxes });
 }
 
 export async function POST(req: NextRequest) {

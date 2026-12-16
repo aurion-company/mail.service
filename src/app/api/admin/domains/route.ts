@@ -8,29 +8,7 @@ export async function GET() {
   const mailHostname = process.env.VPS_MAIL_HOSTNAME || "stalwart.gestaocomercial360.com.br";
 
   try {
-    let dbDomains = await prisma.domain.findMany({ orderBy: { createdAt: "desc" } });
-    if (dbDomains.length === 0) {
-      for (const d of getStore().domains) {
-        await prisma.domain.create({
-          data: {
-            name: d.name,
-            brandName: d.brandName || null,
-            logoUrl: d.logoUrl || null,
-            status: d.status,
-            routingEnabled: d.routingEnabled,
-            sendingEnabled: d.sendingEnabled,
-            mxVerified: d.mxVerified,
-            spfVerified: d.spfVerified,
-            dkimVerified: d.dkimVerified,
-            dmarcVerified: d.dmarcVerified,
-            dkimSelector: d.dkimSelector,
-            dkimPublicKey: d.dkimPublicKey,
-            lastCheckedAt: new Date(d.lastCheckedAt),
-          },
-        });
-      }
-      dbDomains = await prisma.domain.findMany({ orderBy: { createdAt: "desc" } });
-    }
+    const dbDomains = await prisma.domain.findMany({ orderBy: { createdAt: "desc" } });
     return NextResponse.json({
       domains: dbDomains.map((d) => ({
         ...d,

@@ -8,27 +8,23 @@ export async function GET() {
       include: { _count: { select: { logs: true } } },
       orderBy: { createdAt: "desc" },
     });
-    if (dbKeys.length > 0) {
-      return NextResponse.json({
-        apiKeys: dbKeys.map((k) => ({
-          id: k.id,
-          name: k.name,
-          systemSlug: k.systemSlug,
-          keyPrefix: k.keyPrefix,
-          rawKeyPreview: `${k.keyPrefix}••••`,
-          rateLimitPerMin: k.rateLimitPerMin,
-          active: k.active,
-          sentToday: k._count.logs,
-          lastUsedAt: k.lastUsedAt?.toISOString() || null,
-          createdAt: k.createdAt.toISOString(),
-        })),
-      });
-    }
+    return NextResponse.json({
+      apiKeys: dbKeys.map((k) => ({
+        id: k.id,
+        name: k.name,
+        systemSlug: k.systemSlug,
+        keyPrefix: k.keyPrefix,
+        rawKeyPreview: `${k.keyPrefix}••••`,
+        rateLimitPerMin: k.rateLimitPerMin,
+        active: k.active,
+        sentToday: k._count.logs,
+        lastUsedAt: k.lastUsedAt?.toISOString() || null,
+        createdAt: k.createdAt.toISOString(),
+      })),
+    });
   } catch {
-    // Fallback em memória
+    return NextResponse.json({ apiKeys: getStore().apiKeys });
   }
-
-  return NextResponse.json({ apiKeys: getStore().apiKeys });
 }
 
 export async function POST(req: NextRequest) {

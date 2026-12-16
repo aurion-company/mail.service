@@ -31,14 +31,10 @@ export async function GET(req: NextRequest) {
       orderBy: { createdAt: "desc" },
       take: 200,
     });
-    if (dbLogs.length > 0) {
-      logs = dbLogs.map((l) => ({
-        ...l,
-        createdAt: l.createdAt.toISOString(),
-      }));
-    } else {
-      logs = getStore().logs;
-    }
+    logs = dbLogs.map((l) => ({
+      ...l,
+      createdAt: l.createdAt.toISOString(),
+    }));
   } catch {
     logs = getStore().logs;
   }
