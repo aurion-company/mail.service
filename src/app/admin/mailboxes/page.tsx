@@ -17,6 +17,7 @@ import {
   EyeOff,
   X,
   HardDrive,
+  RefreshCw,
 } from "lucide-react";
 
 interface MailboxItem {
@@ -103,6 +104,31 @@ export default function MailboxesPage() {
   // Modal SSO
   const [ssoModal, setSsoModal] = useState<{ email: string; url: string } | null>(null);
   const [copiedSso, setCopiedSso] = useState(false);
+  const [syncingStalwart, setSyncingStalwart] = useState(false);
+  const [syncFeedback, setSyncFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const handleSyncFromStalwart = async () => {
+    setSyncingStalwart(true);
+    setSyncFeedback(null);
+    try {
+      const res = await fetch("/api/admin/sync-stalwart", { method: "POST" });
+      const data = await res.json();
+      if (res.ok && data.synced) {
+        setSyncFeedback({ type: "success", text: data.message });
+        await loadData();
+      } else {
+        setSyncFeedback({
+          type: "error",
+          text: data.error || "Não foi possível sincronizar com o Stalwart.",
+        });
+      }
+    } finally {
+      setSyncingStalwart(false);
+    }
+  };
 
   const loadData = async () => {
     const [mRes, dRes] = await Promise.all([
@@ -305,6 +331,18 @@ export default function MailboxesPage() {
               />
             </div>
             <button
+              onClick={handleSyncFromStalwart}
+              disabled={syncingStalwart}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-[#0F172A] hover:bg-slate-50 dark:hover:bg-slate-800 text-[#0F172A] dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 text-[#2563EB] ${
+                  syncingStalwart ? "animate-spin" : ""
+                }`}
+              />
+              {syncingStalwart ? "Sincronizando..." : "Sincronizar do Stalwart"}
+            </button>
+            <button
               onClick={() => {
                 setFormError(null);
                 setCreateOpen(true);
@@ -316,6 +354,18 @@ export default function MailboxesPage() {
             </button>
           </div>
         </div>
+
+        {syncFeedback && (
+          <div
+            className={`p-3.5 rounded-xl text-xs font-semibold border ${
+              syncFeedback.type === "success"
+                ? "bg-[#DCFCE7] text-[#15803D] border-emerald-200"
+                : "bg-[#FEE2E2] text-[#B91C1C] border-red-200"
+            }`}
+          >
+            {syncFeedback.text}
+          </div>
+        )}
 
         <div className="bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-slate-800 rounded-2xl shadow-xs overflow-x-auto">
           <table className="w-full text-left border-collapse">

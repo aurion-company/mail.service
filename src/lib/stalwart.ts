@@ -155,3 +155,89 @@ export async function updateMailboxInStalwart(params: {
     };
   }
 }
+
+export interface StalwartPrincipalSummary {
+  name: string;
+  description?: string;
+  emails?: string[];
+  quota?: number;
+}
+
+export async function listStalwartPrincipals(
+  type: "domain" | "individual"
+): Promise<{ ok: boolean; items: StalwartPrincipalSummary[]; error?: string }> {
+  const authHeader = getStalwartAuthHeader();
+  if (!authHeader) {
+    return { ok: false, items: [], error: "STALWART_API_TOKEN não configurado." };
+  }
+
+  try {
+    const res = await fetch(
+      `${getStalwartBaseUrl()}/api/principal?type=${type}&limit=200`,
+      {
+        headers: { Authorization: authHeader },
+        signal: AbortSignal.timeout(10000),
+      }
+    );
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      return {
+        ok: false,
+        items: [],
+        error: `Stalwart HTTP ${res.status}: ${text.slice(0, 140)}`,
+      };
+    }
+
+    const json = await res.json();
+    const rawItems: unknown[] =
+      json?.data?.items || json?.items || (Array.isArray(json?.data) ? json.data : []) || [];
+
+    const items: StalwartPrincipalSummary[] = [];
+
+    for (const raw of rawItems) {
+      if (typeof raw === "string") {
+        // Busca detalhes do principal quando a lista retorna só o nome
+        try {
+          const detailRes = await fetch(
+            `${getStalwartBaseUrl()}/api/principal/${encodeURIComponent(raw)}`,
+            {
+              headers: { Authorization: authHeader },
+              signal: AbortSignal.timeout(5000),
+            }
+          );
+          if (detailRes.ok) {
+            const detailJson = await detailRes.json();
+            const d = detailJson?.data || detailJson;
+            items.push({
+              name: d?.name || raw,
+              description: d?.description || "",
+              emails: Array.isArray(d?.emails) ? d.emails : [],
+              quota: typeof d?.quota === "number" ? d.quota : undefined,
+            });
+            continue;
+          }
+        } catch {
+          // Segue apenas com o nome
+        }
+        items.push({ name: raw });
+      } else if (raw && typeof raw === "object") {
+        const obj = raw as Record<string, unknown>;
+        items.push({
+          name: String(obj.name || ""),
+          description: obj.description ? String(obj.description) : "",
+          emails: Array.isArray(obj.emails) ? (obj.emails as string[]) : [],
+          quota: typeof obj.quota === "number" ? obj.quota : undefined,
+        });
+      }
+    }
+
+    return { ok: true, items: items.filter((i) => Boolean(i.name)) };
+  } catch (err) {
+    return {
+      ok: false,
+      items: [],
+      error: err instanceof Error ? err.message : "Erro ao consultar Stalwart",
+    };
+  }
+}
