@@ -24,6 +24,8 @@ model ApiKey {
 model Domain {
   id              String    @id @default(cuid())
   name            String    @unique
+  brandName       String?
+  logoUrl         String?   @db.Text
   status          String    @default("PENDING") // ACTIVE, PENDING, ERROR
   routingEnabled  Boolean   @default(true)
   sendingEnabled  Boolean   @default(true)

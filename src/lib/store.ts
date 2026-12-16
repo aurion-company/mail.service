@@ -3,6 +3,8 @@ import crypto from "crypto";
 export interface DomainRecord {
   id: string;
   name: string;
+  brandName?: string | null;
+  logoUrl?: string | null;
   status: "ACTIVE" | "PENDING" | "ERROR";
   routingEnabled: boolean;
   sendingEnabled: boolean;

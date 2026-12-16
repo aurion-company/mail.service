@@ -24,6 +24,11 @@ interface AuthUser {
   allowedMailboxes: string[];
 }
 
+interface TenantBranding {
+  brandName: string | null;
+  logoUrl: string | null;
+}
+
 interface AppShellProps {
   children: React.ReactNode;
   rightSlot?: React.ReactNode;
@@ -35,6 +40,7 @@ export function AppShell({ children, rightSlot, centerSlot }: AppShellProps) {
   const router = useRouter();
   const [dark, setDark] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [branding, setBranding] = useState<TenantBranding | null>(null);
 
   useEffect(() => {
     const saved = localStorage.getItem("mailhub-theme");
@@ -46,6 +52,7 @@ export function AppShell({ children, rightSlot, centerSlot }: AppShellProps) {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data?.user) setUser(data.user);
+        if (data?.branding) setBranding(data.branding);
       })
       .catch(() => {});
   }, []);
@@ -83,7 +90,27 @@ export function AppShell({ children, rightSlot, centerSlot }: AppShellProps) {
       <header className="h-14 sticky top-0 z-30 bg-white dark:bg-[#0F172A] border-b border-[#E2E8F0] dark:border-slate-800 px-4 flex items-center justify-between gap-4">
         <div className="flex items-center gap-6">
           <Link href={isAdmin ? "/admin" : "/inbox"} className="flex items-center group">
-            <AurionMailLogo compact />
+            {!isAdmin && branding?.logoUrl ? (
+              <div className="flex items-center gap-2.5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={branding.logoUrl}
+                  alt={branding.brandName || "Webmail"}
+                  className="h-8 max-w-[160px] object-contain"
+                />
+                {branding.brandName && (
+                  <span className="font-bold text-sm text-[#0F172A] dark:text-white">
+                    {branding.brandName}
+                  </span>
+                )}
+              </div>
+            ) : !isAdmin && branding?.brandName ? (
+              <span className="font-extrabold text-base tracking-tight text-[#0F172A] dark:text-white">
+                {branding.brandName}
+              </span>
+            ) : (
+              <AurionMailLogo compact />
+            )}
           </Link>
 
           {isAdmin && (

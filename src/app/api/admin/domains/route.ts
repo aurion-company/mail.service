@@ -10,11 +10,12 @@ export async function GET() {
   try {
     let dbDomains = await prisma.domain.findMany({ orderBy: { createdAt: "desc" } });
     if (dbDomains.length === 0) {
-      // Seed inicial no PostgreSQL na primeira execução
       for (const d of getStore().domains) {
         await prisma.domain.create({
           data: {
             name: d.name,
+            brandName: d.brandName || null,
+            logoUrl: d.logoUrl || null,
             status: d.status,
             routingEnabled: d.routingEnabled,
             sendingEnabled: d.sendingEnabled,
@@ -51,6 +52,8 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const body = await req.json();
   const rawName = String(body.name || "").trim().toLowerCase();
+  const brandName = body.brandName ? String(body.brandName).trim() : null;
+  const logoUrl = body.logoUrl ? String(body.logoUrl).trim() : null;
 
   if (!rawName || !rawName.includes(".")) {
     return NextResponse.json({ error: "Domínio inválido" }, { status: 400 });
@@ -65,6 +68,8 @@ export async function POST(req: NextRequest) {
     const created = await prisma.domain.create({
       data: {
         name: rawName,
+        brandName,
+        logoUrl,
         status: "PENDING",
         routingEnabled: true,
         sendingEnabled: true,
@@ -92,6 +97,8 @@ export async function POST(req: NextRequest) {
     const newDomain = {
       id: `dom_${Date.now()}`,
       name: rawName,
+      brandName,
+      logoUrl,
       status: "PENDING" as const,
       routingEnabled: true,
       sendingEnabled: true,
@@ -105,6 +112,44 @@ export async function POST(req: NextRequest) {
     };
     store.domains.unshift(newDomain);
     return NextResponse.json({ domain: newDomain, stalwartSynced: stalwart.synced }, { status: 201 });
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  const body = await req.json();
+  const { id, brandName, logoUrl } = body;
+
+  if (!id) {
+    return NextResponse.json({ error: "ID do domínio obrigatório" }, { status: 400 });
+  }
+
+  const cleanBrand = brandName ? String(brandName).trim() : null;
+  const cleanLogo = logoUrl ? String(logoUrl).trim() : null;
+
+  try {
+    const updated = await prisma.domain.update({
+      where: { id },
+      data: {
+        brandName: cleanBrand,
+        logoUrl: cleanLogo,
+      },
+    });
+    return NextResponse.json({
+      domain: {
+        ...updated,
+        dkimPublicKey: updated.dkimPublicKey || "",
+        lastCheckedAt: (updated.lastCheckedAt || updated.updatedAt).toISOString(),
+      },
+    });
+  } catch {
+    const store = getStore();
+    const dom = store.domains.find((d) => d.id === id);
+    if (!dom) {
+      return NextResponse.json({ error: "Domínio não encontrado" }, { status: 404 });
+    }
+    dom.brandName = cleanBrand;
+    dom.logoUrl = cleanLogo;
+    return NextResponse.json({ domain: dom });
   }
 }
 

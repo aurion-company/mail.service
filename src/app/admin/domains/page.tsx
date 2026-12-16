@@ -15,11 +15,15 @@ import {
   Trash2,
   CloudUpload,
   KeyRound,
+  Image as ImageIcon,
+  Upload,
 } from "lucide-react";
 
 interface DomainItem {
   id: string;
   name: string;
+  brandName?: string | null;
+  logoUrl?: string | null;
   status: "ACTIVE" | "PENDING" | "ERROR";
   routingEnabled: boolean;
   sendingEnabled: boolean;
@@ -51,7 +55,51 @@ export default function DomainsPage() {
   } | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [newDomainName, setNewDomainName] = useState("");
+  const [newBrandName, setNewBrandName] = useState("");
+  const [newLogoUrl, setNewLogoUrl] = useState("");
+  const [brandModalDomain, setBrandModalDomain] = useState<DomainItem | null>(null);
+  const [editBrandName, setEditBrandName] = useState("");
+  const [editLogoUrl, setEditLogoUrl] = useState("");
+  const [savingBrand, setSavingBrand] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const handleFileToDataUrl = (
+    file: File | undefined,
+    setter: (val: string) => void
+  ) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") setter(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveBranding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!brandModalDomain) return;
+    setSavingBrand(true);
+    try {
+      const res = await fetch("/api/admin/domains", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: brandModalDomain.id,
+          brandName: editBrandName.trim() || null,
+          logoUrl: editLogoUrl.trim() || null,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setDomains((prev) =>
+          prev.map((d) => (d.id === brandModalDomain.id ? data.domain : d))
+        );
+        setBrandModalDomain(null);
+      }
+    } finally {
+      setSavingBrand(false);
+    }
+  };
 
   const loadDomains = async () => {
     const res = await fetch("/api/admin/domains");
@@ -143,13 +191,19 @@ export default function DomainsPage() {
     const res = await fetch("/api/admin/domains", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: newDomainName.trim() }),
+      body: JSON.stringify({
+        name: newDomainName.trim(),
+        brandName: newBrandName.trim() || null,
+        logoUrl: newLogoUrl.trim() || null,
+      }),
     });
     if (res.ok) {
       const data = await res.json();
       setDomains((prev) => [data.domain, ...prev]);
       setExpanded((prev) => ({ ...prev, [data.domain.id]: true }));
       setNewDomainName("");
+      setNewBrandName("");
+      setNewLogoUrl("");
       setModalOpen(false);
     }
   };
@@ -282,8 +336,17 @@ export default function DomainsPage() {
               >
                 <div className="p-5 flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5">
-                    <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] dark:bg-blue-950/60 flex items-center justify-center text-[#2563EB]">
-                      <Globe className="w-5 h-5" />
+                    <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] dark:bg-blue-950/60 flex items-center justify-center text-[#2563EB] overflow-hidden border border-[#E2E8F0] dark:border-slate-700">
+                      {dom.logoUrl ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={dom.logoUrl}
+                          alt={dom.brandName || dom.name}
+                          className="w-full h-full object-contain p-1"
+                        />
+                      ) : (
+                        <Globe className="w-5 h-5" />
+                      )}
                     </div>
                     <div>
                       <div className="flex items-center gap-2.5 flex-wrap">
@@ -317,7 +380,18 @@ export default function DomainsPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      onClick={() => {
+                        setBrandModalDomain(dom);
+                        setEditBrandName(dom.brandName || "");
+                        setEditLogoUrl(dom.logoUrl || "");
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-slate-700 text-xs font-semibold text-[#0F172A] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 text-[#8C0052]" />
+                      {dom.logoUrl ? "Editar Logo" : "Logo Cliente"}
+                    </button>
                     <button
                       onClick={() => handleSyncCloudflare(dom.id, dom.name)}
                       disabled={syncingCfId === dom.id}
@@ -462,6 +536,88 @@ export default function DomainsPage() {
         </div>
       )}
 
+      {brandModalDomain && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveBranding}
+            className="bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-slate-700 rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4"
+          >
+            <div>
+              <h3 className="text-lg font-bold text-[#0F172A] dark:text-white">
+                Logo White-label — {brandModalDomain.name}
+              </h3>
+              <p className="text-xs text-[#64748B] mt-1">
+                Quando um cliente deste domínio entrar no Webmail, esta logo aparecerá no lugar da Aurion.
+              </p>
+            </div>
+
+            {editLogoUrl && (
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 flex items-center justify-between">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={editLogoUrl}
+                  alt="Preview"
+                  className="h-10 max-w-[200px] object-contain"
+                />
+                <button
+                  type="button"
+                  onClick={() => setEditLogoUrl("")}
+                  className="text-xs text-red-600 hover:underline cursor-pointer"
+                >
+                  Remover
+                </button>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <input
+                type="text"
+                value={editBrandName}
+                onChange={(e) => setEditBrandName(e.target.value)}
+                placeholder="Nome da marca (opcional, ex: MOOVA Tickets)"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-sm outline-none focus:border-[#2563EB]"
+              />
+              <input
+                type="text"
+                value={editLogoUrl}
+                onChange={(e) => setEditLogoUrl(e.target.value)}
+                placeholder="URL da logo (https://...png/svg) ou envie abaixo"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-sm outline-none focus:border-[#2563EB]"
+              />
+              <label className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-[#2563EB] text-xs font-semibold text-[#475569] dark:text-slate-300 cursor-pointer">
+                <Upload className="w-4 h-4 text-[#2563EB]" />
+                Fazer upload da logo (PNG, SVG ou JPG)
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) =>
+                    handleFileToDataUrl(e.target.files?.[0], setEditLogoUrl)
+                  }
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setBrandModalDomain(null)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingBrand}
+                className="px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {savingBrand ? "Salvando..." : "Salvar Logo"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
           <form
@@ -472,17 +628,45 @@ export default function DomainsPage() {
               Adicionar Novo Domínio
             </h3>
             <p className="text-xs text-[#64748B]">
-              Informe o domínio que será configurado no Stalwart Mail Server.
+              Informe o domínio (será criado automaticamente no Stalwart) e opcionalmente a logo white-label do cliente.
             </p>
-            <input
-              type="text"
-              required
-              autoFocus
-              value={newDomainName}
-              onChange={(e) => setNewDomainName(e.target.value)}
-              placeholder="ex: meusistema.com.br"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-sm outline-none focus:border-[#2563EB]"
-            />
+            <div className="space-y-3">
+              <input
+                type="text"
+                required
+                autoFocus
+                value={newDomainName}
+                onChange={(e) => setNewDomainName(e.target.value)}
+                placeholder="ex: meusistema.com.br"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-sm outline-none focus:border-[#2563EB]"
+              />
+              <input
+                type="text"
+                value={newBrandName}
+                onChange={(e) => setNewBrandName(e.target.value)}
+                placeholder="Nome da marca do cliente (opcional)"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-sm outline-none focus:border-[#2563EB]"
+              />
+              <input
+                type="text"
+                value={newLogoUrl}
+                onChange={(e) => setNewLogoUrl(e.target.value)}
+                placeholder="URL da logo do cliente (opcional)"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-sm outline-none focus:border-[#2563EB]"
+              />
+              <label className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:border-[#2563EB] text-xs font-semibold text-[#475569] dark:text-slate-300 cursor-pointer">
+                <Upload className="w-3.5 h-3.5 text-[#2563EB]" />
+                {newLogoUrl ? "Logo carregada ✓ (trocar)" : "Ou enviar imagem da logo (PNG/SVG)"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) =>
+                    handleFileToDataUrl(e.target.files?.[0], setNewLogoUrl)
+                  }
+                />
+              </label>
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
