@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getServerSession } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/audit";
 import { processRunningCampaigns } from "@/lib/queue-worker";
+import { validateRecipientBatch } from "@/lib/bounce-guard";
 
 function parseRecipients(raw: string): { email: string; name: string | null }[] {
   const seen = new Set<string>();
@@ -111,6 +112,19 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Validador Anti-Bounce em lote (sintaxe, typo, descartável, Lista de Supressão, DNS MX)
+  const { valid: validRecipients, blocked } = await validateRecipientBatch(parsed);
+  if (validRecipients.length === 0) {
+    return NextResponse.json(
+      {
+        error: `Todos os ${parsed.length} e-mails da lista foram bloqueados pelo Anti-Bounce (MX inválido, descartáveis ou na Lista de Supressão).`,
+        blockedCount: blocked.length,
+        blockedSample: blocked.slice(0, 10),
+      },
+      { status: 422 }
+    );
+  }
+
   const created = await prisma.campaign.create({
     data: {
       name,
@@ -121,14 +135,14 @@ export async function POST(req: NextRequest) {
       status: startNow ? "RUNNING" : "PAUSED",
       ratePerMin,
       unsubscribeUrl,
-      totalCount: parsed.length,
+      totalCount: validRecipients.length,
     },
   });
 
-  // Insere destinatários em lotes de 500 para suportar 1.000 / 5.000 / 10.000 sem travar
+  // Insere destinatários válidos em lotes de 500 para suportar 1.000 / 5.000 / 10.000 sem travar
   const CHUNK = 500;
-  for (let i = 0; i < parsed.length; i += CHUNK) {
-    const slice = parsed.slice(i, i + CHUNK);
+  for (let i = 0; i < validRecipients.length; i += CHUNK) {
+    const slice = validRecipients.slice(i, i + CHUNK);
     await prisma.campaignRecipient.createMany({
       data: slice.map((r) => ({
         campaignId: created.id,
@@ -143,8 +157,14 @@ export async function POST(req: NextRequest) {
     actor: session.email,
     action: "CAMPAIGN_CREATED",
     entity: "system",
-    target: `${name} (${parsed.length} destinatários)`,
-    details: { campaignId: created.id, fromEmail, ratePerMin, totalCount: parsed.length },
+    target: `${name} (${validRecipients.length} válidos, ${blocked.length} bloqueados)`,
+    details: {
+      campaignId: created.id,
+      fromEmail,
+      ratePerMin,
+      totalCount: validRecipients.length,
+      blockedByAntiBounce: blocked.length,
+    },
   });
 
   // Se marcada para iniciar agora, já dispara o primeiro lote em background sem travar a resposta
@@ -158,6 +178,12 @@ export async function POST(req: NextRequest) {
         ...created,
         createdAt: created.createdAt.toISOString(),
         updatedAt: created.updatedAt.toISOString(),
+      },
+      antiBounce: {
+        totalParsed: parsed.length,
+        validCount: validRecipients.length,
+        blockedCount: blocked.length,
+        blockedSample: blocked.slice(0, 10),
       },
     },
     { status: 201 }

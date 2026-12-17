@@ -121,6 +121,14 @@ const ACTION_META: Record<string, { label: string; color: string }> = {
     label: "Campanha Excluída",
     color: "bg-red-500/15 text-red-500 border-red-500/30",
   },
+  SUPPRESSION_ADDED: {
+    label: "Bloqueado (Supressão)",
+    color: "bg-red-500/15 text-red-500 border-red-500/30",
+  },
+  SUPPRESSION_REMOVED: {
+    label: "Liberado da Supressão",
+    color: "bg-emerald-500/15 text-emerald-500 border-emerald-500/30",
+  },
 };
 
 function getEntityBadge(entity: string) {

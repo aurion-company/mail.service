@@ -162,3 +162,12 @@ model CampaignRecipient {
 
   @@index([campaignId, status])
 }
+
+model Suppression {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  reason    String   // HARD_BOUNCE, DISPOSABLE, INVALID_MX, MANUAL, UNSUBSCRIBED
+  source    String   @default("system")
+  errorMsg  String?
+  createdAt DateTime @default(now())
+}

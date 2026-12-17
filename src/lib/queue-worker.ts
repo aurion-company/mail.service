@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { sendViaStalwartSmtp } from "@/lib/smtp";
+import { recordHardBounceIfPermanent } from "@/lib/bounce-guard";
 
 const globalForWorker = globalThis as unknown as {
   __aurionQueueWorkerStarted?: boolean;
@@ -159,6 +160,7 @@ export async function processRunningCampaigns(targetCampaignId?: string): Promis
         } else {
           batchFailed += 1;
           failed += 1;
+          await recordHardBounceIfPermanent(rec.email, res.error, `campaign:${campaign.id}`);
           await prisma.campaignRecipient.update({
             where: { id: rec.id },
             data: {

@@ -342,6 +342,14 @@ export default function DomainsPage() {
                 value: `v=DMARC1; p=quarantine; rua=mailto:postmaster@${dom.name}`,
                 verified: dom.dmarcVerified,
               },
+              {
+                key: "bimi",
+                label: "BIMI record (Gratuito)",
+                desc: "Exibe a logo SVG no Apple Mail, Yahoo e Fastmail (sem custo)",
+                host: "default._bimi",
+                value: `v=BIMI1; l=https://mail.gestaocomercial360.com.br/api/bimi/${dom.name}; a=;`,
+                verified: dom.dmarcVerified,
+              },
             ];
 
             return (

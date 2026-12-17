@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useRef } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ContactAvatar } from "@/components/ContactAvatar";
 import {
   Search,
   Plus,
@@ -773,9 +774,11 @@ export default function InboxPage() {
 
                   <div className="flex items-center justify-between pb-4 border-b border-[#E2E8F0] dark:border-slate-800">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-[#2563EB] text-white font-bold text-sm flex items-center justify-center">
-                        {initials(selectedMessage.fromName)}
-                      </div>
+                      <ContactAvatar
+                        email={selectedMessage.fromEmail}
+                        name={selectedMessage.fromName}
+                        size="md"
+                      />
                       <div>
                         <div className="text-sm font-semibold text-[#0F172A] dark:text-white">
                           {selectedMessage.fromName}{" "}

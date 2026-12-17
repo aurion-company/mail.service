@@ -18,7 +18,18 @@ import {
   X,
   Zap,
   ShieldCheck,
+  ShieldAlert,
+  SearchCheck,
 } from "lucide-react";
+
+interface SuppressionItem {
+  id: string;
+  email: string;
+  reason: string;
+  source: string;
+  errorMsg: string | null;
+  createdAt: string;
+}
 
 interface CampaignItem {
   id: string;
@@ -52,6 +63,19 @@ const RATE_PRESETS = [
 export default function AdminCampaignsPage() {
   const [campaigns, setCampaigns] = useState<CampaignItem[]>([]);
   const [mailboxes, setMailboxes] = useState<MailboxOpt[]>([]);
+  const [suppressions, setSuppressions] = useState<SuppressionItem[]>([]);
+  const [activeTab, setActiveTab] = useState<"campaigns" | "antibounce">("campaigns");
+  const [antiBounceNotice, setAntiBounceNotice] = useState<string | null>(null);
+  const [testEmail, setTestEmail] = useState("");
+  const [testingEmail, setTestingEmail] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    email: string;
+    valid: boolean;
+    code: string;
+    reason?: string;
+    suggestion?: string;
+  } | null>(null);
+  const [manualBlockEmail, setManualBlockEmail] = useState("");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CampaignItem | null>(null);
@@ -76,13 +100,18 @@ export default function AdminCampaignsPage() {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [cRes, mRes] = await Promise.all([
+      const [cRes, mRes, sRes] = await Promise.all([
         fetch("/api/admin/campaigns"),
         fetch("/api/admin/mailboxes"),
+        fetch("/api/admin/suppressions"),
       ]);
       if (cRes.ok) {
         const cData = await cRes.json();
         setCampaigns(cData.campaigns || []);
+      }
+      if (sRes.ok) {
+        const sData = await sRes.json();
+        setSuppressions(sData.suppressions || []);
       }
       if (mRes.ok) {
         const mData = await mRes.json();
@@ -162,6 +191,13 @@ export default function AdminCampaignsPage() {
         setFormError(data.error || "Erro ao criar campanha.");
         return;
       }
+      if (data.antiBounce?.blockedCount > 0) {
+        setAntiBounceNotice(
+          `Anti-Bounce protegeu seu IP: ${data.antiBounce.blockedCount} e-mail(s) inválido(s)/bloqueado(s) foram removidos automaticamente. ${data.antiBounce.validCount} válidos entraram na fila.`
+        );
+      } else {
+        setAntiBounceNotice(null);
+      }
       setModalOpen(false);
       setName("");
       setSubject("");
@@ -170,6 +206,43 @@ export default function AdminCampaignsPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleValidateTest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!testEmail.trim()) return;
+    setTestingEmail(true);
+    setTestResult(null);
+    try {
+      const res = await fetch("/api/admin/suppressions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "validate", email: testEmail.trim() }),
+      });
+      const data = await res.json();
+      if (data.result) setTestResult(data.result);
+    } finally {
+      setTestingEmail(false);
+    }
+  };
+
+  const handleAddSuppression = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualBlockEmail.trim()) return;
+    const res = await fetch("/api/admin/suppressions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "add", email: manualBlockEmail.trim(), reason: "MANUAL" }),
+    });
+    if (res.ok) {
+      setManualBlockEmail("");
+      await loadAll();
+    }
+  };
+
+  const handleRemoveSuppression = async (id: string) => {
+    await fetch(`/api/admin/suppressions?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    setSuppressions((prev) => prev.filter((s) => s.id !== id));
   };
 
   const handleCampaignAction = async (id: string, action: "pause" | "resume" | "tick") => {
@@ -284,6 +357,172 @@ export default function AdminCampaignsPage() {
           </div>
         </div>
 
+        {/* Abas: Campanhas | Anti-Bounce & Supressão */}
+        <div className="flex items-center gap-2 border-b border-slate-200 dark:border-white/[0.08] pb-3">
+          <button
+            type="button"
+            onClick={() => setActiveTab("campaigns")}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === "campaigns"
+                ? "bg-[#2563EB] text-white shadow-sm"
+                : "bg-white dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-zinc-400"
+            }`}
+          >
+            <Megaphone className="w-3.5 h-3.5" />
+            Campanhas ({campaigns.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("antibounce")}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === "antibounce"
+                ? "bg-[#2563EB] text-white shadow-sm"
+                : "bg-white dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-zinc-400"
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5" />
+            Anti-Bounce & Supressão ({suppressions.length})
+          </button>
+        </div>
+
+        {antiBounceNotice && (
+          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 flex items-center justify-between gap-3 text-xs text-emerald-700 dark:text-emerald-300 font-medium">
+            <span className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              {antiBounceNotice}
+            </span>
+            <button
+              type="button"
+              onClick={() => setAntiBounceNotice(null)}
+              className="p-0.5 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {activeTab === "antibounce" ? (
+          <div className="space-y-5">
+            {/* Testador Anti-Bounce em Tempo Real */}
+            <div className="rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-white/[0.03] p-5 space-y-4">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <SearchCheck className="w-4 h-4 text-[#2563EB]" />
+                  Testar E-mail (Validador Anti-Bounce em 4 Camadas)
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  Valida sintaxe, erros de digitação, domínios temporários, Lista de Supressão e registro DNS MX real antes de enviar.
+                </p>
+              </div>
+              <form onSubmit={handleValidateTest} className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  type="text"
+                  value={testEmail}
+                  onChange={(e) => setTestEmail(e.target.value)}
+                  placeholder="Digite um e-mail para testar (ex: teste@gmial.com ou cliente@empresa.com.br)"
+                  className="flex-1 px-3.5 py-2.5 rounded-xl text-xs border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.04] text-slate-900 dark:text-white outline-none focus:border-[#2563EB]"
+                />
+                <button
+                  type="submit"
+                  disabled={testingEmail}
+                  className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white cursor-pointer disabled:opacity-50"
+                >
+                  {testingEmail ? "Verificando MX..." : "Validar Agora"}
+                </button>
+              </form>
+              {testResult && (
+                <div
+                  className={`p-3.5 rounded-xl text-xs font-medium border ${
+                    testResult.valid
+                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                      : "bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300"
+                  }`}
+                >
+                  {testResult.valid
+                    ? `✅ Válido para envio (${testResult.email}) — DNS MX verificado e livre de supressão.`
+                    : `⛔ Bloqueado (${testResult.code}): ${testResult.reason}`}
+                </div>
+              )}
+            </div>
+
+            {/* Lista de Supressão (Hard Bounces + Bloqueios Manuais) */}
+            <div className="rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-white/[0.02] overflow-hidden">
+              <div className="p-4 border-b border-slate-200 dark:border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Lista de Supressão Automática (Hard Bounces)
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                    Endereços bloqueados automaticamente após erro permanente 550/551/553/554 ou adicionados manualmente.
+                  </p>
+                </div>
+                <form onSubmit={handleAddSuppression} className="flex items-center gap-2">
+                  <input
+                    type="email"
+                    required
+                    value={manualBlockEmail}
+                    onChange={(e) => setManualBlockEmail(e.target.value)}
+                    placeholder="Bloquear e-mail manualmente..."
+                    className="px-3 py-1.5 rounded-xl text-xs border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.04] text-slate-900 dark:text-white outline-none focus:border-[#2563EB]"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-700 text-white cursor-pointer"
+                  >
+                    Bloquear
+                  </button>
+                </form>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-white/[0.07] text-[11px] uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                      <th className="py-3 px-4">E-mail</th>
+                      <th className="py-3 px-4">Motivo</th>
+                      <th className="py-3 px-4">Origem / Detalhe</th>
+                      <th className="py-3 px-4 text-right">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
+                    {suppressions.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-10 text-center text-slate-400 dark:text-zinc-500">
+                          Nenhum endereço na Lista de Supressão. Tudo limpo!
+                        </td>
+                      </tr>
+                    ) : (
+                      suppressions.map((s) => (
+                        <tr key={s.id} className="hover:bg-slate-50/60 dark:hover:bg-white/[0.02]">
+                          <td className="py-3 px-4 font-mono font-medium text-slate-800 dark:text-zinc-200">
+                            {s.email}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-500/15 text-red-500 border border-red-500/30">
+                              {s.reason}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-slate-500 dark:text-zinc-400 max-w-sm truncate">
+                            {s.errorMsg || s.source}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSuppression(s.id)}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                            >
+                              Liberar
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        ) : (
+        <>
         {/* Aviso de Boas Práticas de IP Warm-up */}
         <div className="rounded-2xl border border-blue-500/20 bg-blue-500/[0.06] px-4 py-3 flex items-start gap-3">
           <ShieldCheck className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
@@ -428,6 +667,8 @@ export default function AdminCampaignsPage() {
             })
           )}
         </div>
+        </>
+        )}
       </div>
 
       {/* Modal Nova Campanha */}

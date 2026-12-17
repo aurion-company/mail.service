@@ -3,6 +3,7 @@ import { getStore } from "@/lib/store";
 import { prisma } from "@/lib/prisma";
 import { sendViaStalwartSmtp } from "@/lib/smtp";
 import { enqueueEmail } from "@/lib/queue";
+import { validateRecipientEmail, recordHardBounceIfPermanent } from "@/lib/bounce-guard";
 
 async function validateBearer(req: NextRequest) {
   const auth = req.headers.get("authorization") || "";
@@ -60,9 +61,52 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const toStr = Array.isArray(to) ? to.join(", ") : String(to);
+    const toList = (Array.isArray(to) ? to : String(to).split(","))
+      .map((s) => String(s).trim())
+      .filter(Boolean);
+    const toStr = toList.join(", ");
     const systemName = apiKey ? apiKey.name : "Webmail AurionMail";
     const id = `log_${Date.now()}`;
+
+    // Validador Anti-Bounce (4 camadas: sintaxe, typo, descartável, supressão, DNS MX)
+    if (toList.length === 1) {
+      const check = await validateRecipientEmail(toList[0], {
+        checkMx: true,
+        checkSuppression: true,
+      });
+      if (!check.valid) {
+        try {
+          await prisma.emailLog.create({
+            data: {
+              messageId: `<blocked_${id}@aurionmail>`,
+              apiKeyId: apiKey?.fromDb ? apiKey.id : null,
+              systemName,
+              fromEmail: from,
+              toEmail: toStr,
+              subject,
+              htmlBody: html || `<p>${text || ""}</p>`,
+              textBody: text || "",
+              status: "BOUNCED",
+              attempts: 0,
+              errorMsg: `Anti-Bounce (${check.code}): ${check.reason}`,
+              tags: tags || {},
+              metadata: metadata || {},
+            },
+          });
+        } catch {
+          // segue se DB indisponível
+        }
+        return NextResponse.json(
+          {
+            error: check.reason || "Destinatário bloqueado pelo Anti-Bounce",
+            code: check.code,
+            suggestion: check.suggestion,
+            blockedByAntiBounce: true,
+          },
+          { status: 422 }
+        );
+      }
+    }
 
     const normalizedAttachments = Array.isArray(attachments)
       ? attachments
@@ -97,9 +141,15 @@ export async function POST(req: NextRequest) {
       attachments: normalizedAttachments,
     });
 
-    // Se o SMTP direto não estiver disponível, enfileira no BullMQ (Redis)
+    // Se o SMTP retornou Hard Bounce permanente (550/551/553/554), adiciona automaticamente à Lista de Supressão
+    let hardBounced = false;
+    if (!smtpRes.sent && toList.length === 1) {
+      hardBounced = await recordHardBounceIfPermanent(toList[0], smtpRes.error, "api_send");
+    }
+
+    // Se o SMTP direto não estiver disponível (e não for hard bounce permanente), enfileira no BullMQ (Redis)
     let queuedInBullMQ = false;
-    if (!smtpRes.sent) {
+    if (!smtpRes.sent && !hardBounced) {
       const qRes = await enqueueEmail({
         logId: id,
         from,
@@ -116,6 +166,8 @@ export async function POST(req: NextRequest) {
 
     const status = smtpRes.sent
       ? "SENT"
+      : hardBounced
+      ? "BOUNCED"
       : queuedInBullMQ
       ? "QUEUED"
       : "FAILED";
