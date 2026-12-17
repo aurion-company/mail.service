@@ -20,6 +20,10 @@ import {
   HardDrive,
   AlertCircle,
   Trash2,
+  X,
+  Copy,
+  Check,
+  Lock,
 } from "lucide-react";
 
 interface HealthCheckItem {
@@ -89,7 +93,24 @@ export default function AdminDashboardPage() {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [healthChecks, setHealthChecks] = useState<HealthCheckItem[]>([]);
   const [checkingHealth, setCheckingHealth] = useState(false);
+
+  // Modal seguro de Zerar Dados (seleção + confirmação de texto + senha ADM)
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetTargets, setResetTargets] = useState<string[]>([]);
+  const [resetConfirmText, setResetConfirmText] = useState("");
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetSuccess, setResetSuccess] = useState<string | null>(null);
+  const [copiedPhrase, setCopiedPhrase] = useState(false);
   const [resetting, setResetting] = useState(false);
+
+  const CONFIRM_PHRASE = "ZERAR AURIONMAIL";
+
+  const toggleResetTarget = (key: string) => {
+    setResetTargets((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
 
   const loadHealth = async () => {
     setCheckingHealth(true);
@@ -104,20 +125,45 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleResetData = async () => {
-    if (
-      !confirm(
-        "Tem certeza que deseja ZERAR todos os domínios, mailboxes, API keys e logs cadastrados no banco do AurionMail?"
-      )
-    ) {
+  const handleResetData = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError(null);
+    setResetSuccess(null);
+
+    if (resetTargets.length === 0) {
+      setResetError("Marque pelo menos um item que deseja apagar.");
       return;
     }
+    if (resetConfirmText.trim() !== CONFIRM_PHRASE) {
+      setResetError(`Cole exatamente "${CONFIRM_PHRASE}" no campo de confirmação.`);
+      return;
+    }
+    if (!resetPassword) {
+      setResetError("Digite a senha do painel ADM para confirmar.");
+      return;
+    }
+
     setResetting(true);
     try {
-      const res = await fetch("/api/admin/reset", { method: "POST" });
-      if (res.ok) {
-        await Promise.all([loadTelemetry(range), loadHealth()]);
+      const res = await fetch("/api/admin/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targets: resetTargets,
+          confirmText: resetConfirmText.trim(),
+          password: resetPassword,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setResetError(json.error || "Não foi possível concluir a exclusão.");
+        return;
       }
+      setResetSuccess(json.message);
+      setResetTargets([]);
+      setResetConfirmText("");
+      setResetPassword("");
+      await Promise.all([loadTelemetry(range), loadHealth()]);
     } finally {
       setResetting(false);
     }
@@ -746,12 +792,19 @@ export default function AdminDashboardPage() {
                 Testar Conexões
               </button>
               <button
-                onClick={handleResetData}
-                disabled={resetting}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 hover:bg-red-100 dark:bg-red-950/30 text-red-700 dark:text-red-300 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                onClick={() => {
+                  setResetTargets([]);
+                  setResetConfirmText("");
+                  setResetPassword("");
+                  setResetError(null);
+                  setResetSuccess(null);
+                  setCopiedPhrase(false);
+                  setResetModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 hover:bg-red-100 dark:bg-red-950/30 text-red-700 dark:text-red-300 text-xs font-semibold cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                {resetting ? "Zerando..." : "Zerar Dados"}
+                Limpar Dados...
               </button>
             </div>
           </div>
@@ -817,6 +870,163 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* Modal Seguro de Limpeza de Dados (3 Etapas) */}
+      {resetModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleResetData}
+            className="bg-white dark:bg-[#0F172A] border border-red-200 dark:border-red-900/50 rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-5 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="p-2 rounded-xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400">
+                  <Trash2 className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-base font-bold text-[#0F172A] dark:text-white">
+                    Limpeza Segura do Banco de Dados
+                  </h3>
+                  <p className="text-xs text-[#64748B]">
+                    Ação irreversível no PostgreSQL. Marque exatamente o que deseja apagar.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetModalOpen(false)}
+                className="p-1 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {resetError && (
+              <div className="p-3 rounded-xl bg-[#FEE2E2] text-[#B91C1C] text-xs font-medium">
+                {resetError}
+              </div>
+            )}
+
+            {resetSuccess && (
+              <div className="p-3 rounded-xl bg-[#DCFCE7] text-[#15803D] text-xs font-medium">
+                {resetSuccess}
+              </div>
+            )}
+
+            {/* Passo 1: Seleção granular */}
+            <div className="space-y-2">
+              <p className="text-xs font-bold text-[#334155] dark:text-slate-200">
+                1. Selecione o que deseja apagar:
+              </p>
+              <div className="space-y-1.5">
+                {[
+                  { id: "logs", label: "Logs de Disparos", desc: "Histórico de e-mails enviados e falhas" },
+                  { id: "apikeys", label: "API Keys", desc: "Chaves de integração dos sistemas externos" },
+                  { id: "mailboxes", label: "Caixas de Entrada", desc: "Contas cadastradas no banco do painel" },
+                  { id: "domains", label: "Domínios", desc: "Remove domínios e também caixas vinculadas" },
+                  { id: "webhooks", label: "Webhooks", desc: "Endpoints de notificação cadastrados" },
+                ].map((opt) => (
+                  <label
+                    key={opt.id}
+                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                      resetTargets.includes(opt.id)
+                        ? "border-red-300 dark:border-red-800 bg-red-50/60 dark:bg-red-950/30"
+                        : "border-[#E2E8F0] dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={resetTargets.includes(opt.id)}
+                      onChange={() => toggleResetTarget(opt.id)}
+                      className="mt-0.5 rounded border-slate-300 text-red-600 focus:ring-red-500"
+                    />
+                    <div className="leading-tight">
+                      <span className="text-xs font-semibold text-[#0F172A] dark:text-white block">
+                        {opt.label}
+                      </span>
+                      <span className="text-[11px] text-[#64748B]">{opt.desc}</span>
+                    </div>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Passo 2: Copiar e colar frase de confirmação */}
+            <div className="space-y-2 pt-2 border-t border-[#E2E8F0] dark:border-slate-800">
+              <p className="text-xs font-bold text-[#334155] dark:text-slate-200">
+                2. Copie o texto abaixo e cole no campo para confirmar:
+              </p>
+              <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700">
+                <code className="text-xs font-bold tracking-wider text-red-600 dark:text-red-400 select-all">
+                  {CONFIRM_PHRASE}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(CONFIRM_PHRASE);
+                    setCopiedPhrase(true);
+                    setTimeout(() => setCopiedPhrase(false), 1500);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#475569] dark:text-slate-300 hover:text-[#0F172A] cursor-pointer"
+                >
+                  {copiedPhrase ? (
+                    <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  {copiedPhrase ? "Copiado" : "Copiar"}
+                </button>
+              </div>
+              <input
+                type="text"
+                value={resetConfirmText}
+                onChange={(e) => setResetConfirmText(e.target.value)}
+                placeholder={`Cole aqui: ${CONFIRM_PHRASE}`}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono outline-none focus:border-red-500"
+              />
+            </div>
+
+            {/* Passo 3: Senha do painel ADM */}
+            <div className="space-y-2 pt-2 border-t border-[#E2E8F0] dark:border-slate-800">
+              <label className="text-xs font-bold text-[#334155] dark:text-slate-200 block">
+                3. Confirme sua senha do Painel ADM Central:
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="password"
+                  value={resetPassword}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                  placeholder="Digite sua senha administrativa"
+                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-sm outline-none focus:border-red-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setResetModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  resetting ||
+                  resetTargets.length === 0 ||
+                  resetConfirmText.trim() !== CONFIRM_PHRASE ||
+                  !resetPassword
+                }
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {resetting ? "Apagando..." : "Confirmar Exclusão Permanente"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </AppShell>
   );
 }
