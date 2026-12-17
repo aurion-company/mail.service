@@ -14,7 +14,8 @@ import {
   Cloud,
   ChevronDown,
   ChevronRight,
-  PanelLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
   LogOut,
   Zap,
   Sparkles,
@@ -47,6 +48,8 @@ interface ObsidianShellProps {
   onLogout: () => void;
 }
 
+let cachedCollapsed = false;
+
 export function ObsidianShell({
   children,
   user,
@@ -57,9 +60,15 @@ export function ObsidianShell({
   onLogout,
 }: ObsidianShellProps) {
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => cachedCollapsed);
   const [foldersOpen, setFoldersOpen] = useState(true);
   const [cloudOpen, setCloudOpen] = useState(true);
+
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    cachedCollapsed = next;
+    setCollapsed(next);
+  };
 
   const isAdmin = user?.role === "SUPER_ADMIN";
 
@@ -95,46 +104,48 @@ export function ObsidianShell({
         } shrink-0 bg-[#111114] border border-[#232327] rounded-[22px] flex flex-col justify-between transition-all duration-200 overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.55)]`}
       >
         <div className="flex flex-col overflow-y-auto flex-1">
-          {/* Topo: Brand + Collapse */}
-          <div className="px-4 pt-4 pb-3 flex items-center justify-between border-b border-white/[0.05]">
+          {/* Topo: Brand + Collapse / Expand */}
+          <div
+            className={`${
+              collapsed ? "px-2 py-3 flex-col gap-2.5" : "px-4 pt-4 pb-3 justify-between"
+            } flex items-center border-b border-white/[0.05]`}
+          >
             {!collapsed ? (
-              <Link href={isAdmin ? "/admin" : "/inbox"} className="flex items-center">
-                {!isAdmin && branding?.logoUrl ? (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={branding.logoUrl}
-                    alt={branding.brandName || "Webmail"}
-                    className="h-7 max-w-[140px] object-contain"
-                  />
-                ) : (
-                  <AurionMailLogo compact white />
-                )}
-              </Link>
+              <>
+                <Link href={isAdmin ? "/admin" : "/inbox"} className="flex items-center">
+                  {!isAdmin && branding?.logoUrl ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={branding.logoUrl}
+                      alt={branding.brandName || "Webmail"}
+                      className="h-7 max-w-[140px] object-contain"
+                    />
+                  ) : (
+                    <AurionMailLogo compact white />
+                  )}
+                </Link>
+                <button
+                  type="button"
+                  onClick={toggleCollapsed}
+                  title="Recolher menu"
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer"
+                >
+                  <PanelLeftClose className="w-4 h-4" />
+                </button>
+              </>
             ) : (
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-b from-[#2B85FF] to-[#1D4ED8] flex items-center justify-center text-white font-bold text-xs mx-auto shadow-md shadow-blue-600/30">
-                A
-              </div>
-            )}
-            {!collapsed && (
-              <button
-                onClick={() => setCollapsed(true)}
-                title="Recolher menu"
-                className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05] transition-colors cursor-pointer"
-              >
-                <PanelLeft className="w-4 h-4" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={toggleCollapsed}
+                  title="Expandir menu"
+                  className="w-10 h-10 rounded-xl bg-gradient-to-b from-[#232329] to-[#17171B] border border-white/[0.1] hover:border-[#2B85FF]/60 flex items-center justify-center text-white shadow-sm transition-all cursor-pointer"
+                >
+                  <PanelLeftOpen className="w-4 h-4 text-[#2B85FF]" />
+                </button>
+              </>
             )}
           </div>
-
-          {collapsed && (
-            <button
-              onClick={() => setCollapsed(false)}
-              title="Expandir menu"
-              className="mx-auto mt-2 p-1.5 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05] cursor-pointer"
-            >
-              <PanelLeft className="w-4 h-4" />
-            </button>
-          )}
 
           {/* Card de Perfil do Usuário (AeroBox User Pill) */}
           {!collapsed && (
@@ -311,21 +322,31 @@ export function ObsidianShell({
           )}
 
           {/* Trocar Design + Sair */}
-          <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/[0.06]">
+          <div
+            className={`flex ${
+              collapsed ? "flex-col items-center gap-2" : "items-center justify-between gap-1.5"
+            } pt-2 border-t border-white/[0.06]`}
+          >
             <button
+              type="button"
               onClick={onSwitchDesign}
               title="Voltar para o design Mailflare"
-              className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-[11px] font-semibold text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+              className={`${
+                collapsed ? "w-10 h-10 p-0" : "flex-1 py-1.5 px-2"
+              } inline-flex items-center justify-center gap-1.5 rounded-xl text-[11px] font-semibold text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer`}
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#2B85FF]" />
+              <Sparkles className="w-4 h-4 text-[#2B85FF]" />
               {!collapsed && "Tema Clássico"}
             </button>
             <button
+              type="button"
               onClick={onLogout}
               title="Sair"
-              className="p-2 rounded-xl text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+              className={`${
+                collapsed ? "w-10 h-10 p-0" : "p-2"
+              } inline-flex items-center justify-center rounded-xl text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer`}
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </div>
