@@ -1,0 +1,346 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { AurionMailLogo } from "@/components/AurionMailLogo";
+import {
+  LayoutDashboard,
+  Inbox,
+  Globe,
+  Mail,
+  Activity,
+  Folder,
+  Cloud,
+  ChevronDown,
+  ChevronRight,
+  PanelLeft,
+  LogOut,
+  Zap,
+  Sparkles,
+  FileText,
+  Star,
+  Send,
+  Trash2,
+  Archive,
+} from "lucide-react";
+
+interface AuthUser {
+  email: string;
+  name: string;
+  role: "SUPER_ADMIN" | "USER";
+  allowedMailboxes: string[];
+}
+
+interface TenantBranding {
+  brandName: string | null;
+  logoUrl: string | null;
+}
+
+interface ObsidianShellProps {
+  children: React.ReactNode;
+  user: AuthUser | null;
+  branding: TenantBranding | null;
+  rightSlot?: React.ReactNode;
+  centerSlot?: React.ReactNode;
+  onSwitchDesign: () => void;
+  onLogout: () => void;
+}
+
+export function ObsidianShell({
+  children,
+  user,
+  branding,
+  rightSlot,
+  centerSlot,
+  onSwitchDesign,
+  onLogout,
+}: ObsidianShellProps) {
+  const pathname = usePathname();
+  const [collapsed, setCollapsed] = useState(false);
+  const [foldersOpen, setFoldersOpen] = useState(true);
+  const [cloudOpen, setCloudOpen] = useState(true);
+
+  const isAdmin = user?.role === "SUPER_ADMIN";
+
+  const mainMenu = isAdmin
+    ? [
+        { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
+        { href: "/inbox", label: "Webmail", icon: Inbox, exact: false },
+        { href: "/admin/domains", label: "Domínios", icon: Globe, exact: false },
+        { href: "/admin/mailboxes", label: "Caixas", icon: Mail, exact: false },
+        { href: "/admin/logs", label: "Disparos & API", icon: Activity, exact: false },
+      ]
+    : [
+        { href: "/inbox", label: "Entrada", icon: Inbox, exact: false },
+        { href: "/inbox?folder=starred", label: "Com Estrela", icon: Star, exact: false },
+        { href: "/inbox?folder=sent", label: "Enviados", icon: Send, exact: false },
+        { href: "/inbox?folder=archived", label: "Arquivados", icon: Archive, exact: false },
+        { href: "/inbox?folder=trash", label: "Lixeira", icon: Trash2, exact: false },
+      ];
+
+  const initials = (user?.name || "AU")
+    .split(" ")
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
+  return (
+    <div className="min-h-screen bg-[#09090B] text-zinc-100 flex p-2.5 gap-3">
+      {/* Sidebar Obsidian (Estilo AeroBox) */}
+      <aside
+        className={`${
+          collapsed ? "w-[74px]" : "w-[268px]"
+        } shrink-0 bg-[#111114] border border-[#232327] rounded-[22px] flex flex-col justify-between transition-all duration-200 overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.55)]`}
+      >
+        <div className="flex flex-col overflow-y-auto flex-1">
+          {/* Topo: Brand + Collapse */}
+          <div className="px-4 pt-4 pb-3 flex items-center justify-between border-b border-white/[0.05]">
+            {!collapsed ? (
+              <Link href={isAdmin ? "/admin" : "/inbox"} className="flex items-center">
+                {!isAdmin && branding?.logoUrl ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={branding.logoUrl}
+                    alt={branding.brandName || "Webmail"}
+                    className="h-7 max-w-[140px] object-contain"
+                  />
+                ) : (
+                  <AurionMailLogo compact white />
+                )}
+              </Link>
+            ) : (
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-b from-[#2B85FF] to-[#1D4ED8] flex items-center justify-center text-white font-bold text-xs mx-auto shadow-md shadow-blue-600/30">
+                A
+              </div>
+            )}
+            {!collapsed && (
+              <button
+                onClick={() => setCollapsed(true)}
+                title="Recolher menu"
+                className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05] transition-colors cursor-pointer"
+              >
+                <PanelLeft className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {collapsed && (
+            <button
+              onClick={() => setCollapsed(false)}
+              title="Expandir menu"
+              className="mx-auto mt-2 p-1.5 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05] cursor-pointer"
+            >
+              <PanelLeft className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Card de Perfil do Usuário (AeroBox User Pill) */}
+          {!collapsed && (
+            <div className="px-3.5 pt-3.5">
+              <div className="p-2.5 rounded-2xl bg-[#18181C] border border-white/[0.07] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#2B85FF] via-[#6D0042] to-[#8C0052] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm">
+                    {initials}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white truncate">
+                      {user?.name || "AurionMail"}
+                    </p>
+                    <p className="text-[11px] text-zinc-400 truncate">
+                      {user?.email || "conectado"}
+                    </p>
+                  </div>
+                </div>
+                <ChevronDown className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+              </div>
+            </div>
+          )}
+
+          {/* MAIN MENU */}
+          <div className="px-3.5 pt-5">
+            {!collapsed && (
+              <p className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500 border-b border-white/[0.05] mb-2.5">
+                Menu Principal
+              </p>
+            )}
+
+            <nav className="space-y-1">
+              {mainMenu.map((item) => {
+                const Icon = item.icon;
+                const active = item.exact
+                  ? pathname === item.href
+                  : pathname === item.href || pathname.startsWith(item.href + "/");
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    title={collapsed ? item.label : undefined}
+                    className={`relative flex items-center ${
+                      collapsed ? "justify-center px-0" : "px-3"
+                    } py-2.5 rounded-xl text-[13px] font-medium transition-all ${
+                      active
+                        ? "bg-gradient-to-b from-[#232329] to-[#1A1A1F] text-white border border-white/[0.09] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_rgba(0,0,0,0.35)]"
+                        : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]"
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? "text-white" : "text-zinc-500"}`} />
+                    {!collapsed && <span className="ml-3 truncate">{item.label}</span>}
+                    {active && !collapsed && (
+                      <span className="absolute right-1.5 top-1/2 -translate-y-1/2 w-[3.5px] h-5 rounded-full bg-[#2B85FF] shadow-[0_0_10px_#2B85FF]" />
+                    )}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* FOLDERS TREE (Estilo AeroBox com linhas conectoras e ícones dourados) */}
+          {!collapsed && (
+            <div className="px-3.5 pt-5">
+              <p className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500 border-b border-white/[0.05] mb-2.5">
+                Pastas & Infra
+              </p>
+
+              <div className="space-y-1 text-[13px]">
+                {/* Grupo 1: Servidor VPS 1 */}
+                <button
+                  type="button"
+                  onClick={() => setFoldersOpen(!foldersOpen)}
+                  className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-zinc-300 hover:bg-white/[0.04] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Folder className="w-4 h-4 text-[#B48C50] fill-[#B48C50]/25" />
+                    <span className="truncate">Gestão 360</span>
+                  </span>
+                  {foldersOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+                  )}
+                </button>
+
+                {foldersOpen && (
+                  <div className="ml-4 pl-3 border-l border-white/[0.08] space-y-1 py-0.5">
+                    <Link
+                      href="/admin/domains"
+                      className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.04]"
+                    >
+                      <Folder className="w-3.5 h-3.5 text-[#B48C50] fill-[#B48C50]/20" />
+                      <span className="text-xs">Domínios DNS</span>
+                    </Link>
+                    <Link
+                      href="/admin/mailboxes"
+                      className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.04]"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-rose-400" />
+                      <span className="text-xs">Caixas Ativas</span>
+                    </Link>
+                    <Link
+                      href="/admin/logs"
+                      className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.04]"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-[#2B85FF]" />
+                      <span className="text-xs">Logs API.json</span>
+                    </Link>
+                  </div>
+                )}
+
+                {/* Grupo 2: Cloud R2 */}
+                <button
+                  type="button"
+                  onClick={() => setCloudOpen(!cloudOpen)}
+                  className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-zinc-300 hover:bg-white/[0.04] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Cloud className="w-4 h-4 text-[#2B85FF] fill-[#2B85FF]/25" />
+                    <span className="truncate">Cloudflare R2</span>
+                  </span>
+                  {cloudOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+                  )}
+                </button>
+
+                {cloudOpen && (
+                  <div className="ml-4 pl-3 border-l border-white/[0.08] space-y-1 py-0.5">
+                    <div className="flex items-center gap-2.5 px-2 py-1 rounded-lg text-zinc-400 text-xs">
+                      <Folder className="w-3.5 h-3.5 text-[#B48C50] fill-[#B48C50]/20" />
+                      <span>mail-aurionservice</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Rodapé: Folder-Tab Storage Card (Assinatura visual do AeroBox) */}
+        <div className="p-3.5 space-y-2.5">
+          {!collapsed && (
+            <div className="relative pt-4">
+              {/* Aba de pasta no topo esquerdo */}
+              <div className="absolute top-0 left-0 h-6 px-3 rounded-t-xl bg-[#1B1B20] border-t border-x border-white/[0.12] flex items-center gap-1.5 text-[11px] font-semibold text-zinc-200 z-10">
+                <Cloud className="w-3.5 h-3.5 text-white fill-white/80" />
+                Cloud R2
+              </div>
+              {/* Corpo do card com borda metálica */}
+              <div className="relative rounded-2xl rounded-tl-none bg-[#17171B] border border-white/[0.12] p-3.5 pt-4 space-y-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                  Anexos e corpos de e-mail protegidos no bucket S3 da VPS 1.
+                </p>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-zinc-200 font-medium">1.4 GB de 10 GB grátis</span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
+                    <div className="h-full w-[16%] rounded-full bg-[#2B85FF] shadow-[0_0_8px_#2B85FF]" />
+                  </div>
+                </div>
+                <Link
+                  href="/admin/mailboxes"
+                  className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white hover:bg-zinc-200 text-[#09090B] text-xs font-bold transition-colors shadow-sm"
+                >
+                  <Zap className="w-3.5 h-3.5 fill-[#09090B]" />
+                  Gerenciar Cotas
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {/* Trocar Design + Sair */}
+          <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/[0.06]">
+            <button
+              onClick={onSwitchDesign}
+              title="Voltar para o design Mailflare"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-[11px] font-semibold text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#2B85FF]" />
+              {!collapsed && "Tema Clássico"}
+            </button>
+            <button
+              onClick={onLogout}
+              title="Sair"
+              className="p-2 rounded-xl text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Área Principal Obsidian */}
+      <div className="flex-1 min-w-0 bg-[#111114] border border-[#232327] rounded-[22px] flex flex-col overflow-hidden shadow-[0_12px_40px_rgba(0,0,0,0.45)]">
+        {(centerSlot || rightSlot) && (
+          <header className="h-14 px-5 border-b border-white/[0.06] flex items-center justify-between gap-4 shrink-0">
+            <div className="flex-1 max-w-xl">{centerSlot}</div>
+            <div className="flex items-center gap-2.5">{rightSlot}</div>
+          </header>
+        )}
+        <main className="flex-1 flex flex-col overflow-y-auto">{children}</main>
+      </div>
+    </div>
+  );
+}
