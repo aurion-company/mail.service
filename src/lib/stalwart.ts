@@ -8,6 +8,7 @@ export interface StalwartMailboxPayload {
 export interface StalwartPrincipalSummary {
   id?: string;
   name: string;
+  domainId?: string;
   description?: string;
   emails?: string[];
   quota?: number;
@@ -159,7 +160,7 @@ export async function listStalwartPrincipals(
 
   const items: StalwartPrincipalSummary[] = list
     .map((obj) => {
-      const name = String(obj.name || obj.email || "");
+      const name = String(obj.name || obj.email || obj.emailAddress || obj.address || "");
       const description = obj.description
         ? String(obj.description)
         : obj.fullName
@@ -168,20 +169,30 @@ export async function listStalwartPrincipals(
       const emails: string[] = [];
       if (Array.isArray(obj.emails)) {
         for (const e of obj.emails) emails.push(String(e));
-      } else if (typeof obj.email === "string") {
-        emails.push(obj.email);
-      } else if (name.includes("@")) {
-        emails.push(name);
       }
+      if (Array.isArray(obj.addresses)) {
+        for (const e of obj.addresses) {
+          if (typeof e === "string") emails.push(e);
+          else if (e && typeof e === "object" && "address" in (e as Record<string, unknown>)) {
+            emails.push(String((e as Record<string, unknown>).address));
+          }
+        }
+      }
+      if (typeof obj.email === "string") emails.push(obj.email);
+      if (typeof obj.emailAddress === "string") emails.push(obj.emailAddress);
+      if (typeof obj.address === "string") emails.push(obj.address);
+      if (name.includes("@")) emails.push(name);
+
       return {
         id: obj.id ? String(obj.id) : undefined,
+        domainId: obj.domainId ? String(obj.domainId) : undefined,
         name,
         description,
         emails,
         quota: typeof obj.quota === "number" ? obj.quota : undefined,
       };
     })
-    .filter((i) => Boolean(i.name));
+    .filter((i) => Boolean(i.name || i.emails.length > 0));
 
   return { ok: true, items };
 }

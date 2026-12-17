@@ -22,10 +22,16 @@ export async function POST() {
   let mailboxesImported = 0;
 
   try {
+    // Mapa id -> nome do domínio vindo do Stalwart (ex: domainId -> gestaocomercial360.com.br)
+    const domainIdMap = new Map<string, string>();
+    let defaultDomainName = "";
+
     // 1. Importa domínios válidos (sem @)
     for (const d of domRes.items) {
       const cleanDomain = d.name.trim().toLowerCase();
       if (!cleanDomain || cleanDomain.includes("@") || !cleanDomain.includes(".")) continue;
+      if (d.id) domainIdMap.set(d.id, cleanDomain);
+      if (!defaultDomainName) defaultDomainName = cleanDomain;
 
       await prisma.domain.upsert({
         where: { name: cleanDomain },
@@ -47,12 +53,21 @@ export async function POST() {
 
     // 2. Importa todas as contas individuais do Stalwart
     for (const acc of accRes.items) {
-      const primaryEmail = (
+      let primaryEmail = (
         acc.emails?.find((e) => e.includes("@")) ||
         (acc.name.includes("@") ? acc.name : "")
       )
         .trim()
         .toLowerCase();
+
+      // No Stalwart v1, o campo `name` pode vir só com o prefixo (ex: "fellipe") + `domainId`
+      if (!primaryEmail && acc.name && !acc.name.includes("@")) {
+        const resolvedDom =
+          (acc.domainId ? domainIdMap.get(acc.domainId) : undefined) || defaultDomainName;
+        if (resolvedDom) {
+          primaryEmail = `${acc.name.trim().toLowerCase()}@${resolvedDom}`;
+        }
+      }
 
       if (!primaryEmail || !primaryEmail.includes("@")) continue;
 
