@@ -42,6 +42,7 @@ export async function POST(req: NextRequest) {
       html,
       text,
       attachments,
+      readReceipt,
       tags,
       metadata,
       internalWebmail,
@@ -139,6 +140,7 @@ export async function POST(req: NextRequest) {
       html: html || `<p>${text || ""}</p>`,
       text,
       attachments: normalizedAttachments,
+      ...(readReceipt ? { headers: { "Disposition-Notification-To": from } } : {}),
     });
 
     // Se o SMTP retornou Hard Bounce permanente (550/551/553/554), adiciona automaticamente à Lista de Supressão

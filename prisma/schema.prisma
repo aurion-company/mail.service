@@ -124,6 +124,7 @@ model WebmailMessage {
   starred        Boolean  @default(false)
   hasAttachments Boolean  @default(false)
   attachments    Json?
+  reactions      Json?
   receivedAt     DateTime @default(now())
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
@@ -170,4 +171,50 @@ model Suppression {
   source    String   @default("system")
   errorMsg  String?
   createdAt DateTime @default(now())
+}
+
+model MailboxPreference {
+  id               String   @id @default(cuid())
+  mailboxEmail     String   @unique
+  density          String   @default("default") // default, comfortable, compact
+  inboxType        String   @default("default") // default, unread_first, starred_first
+  undoSendSeconds  Int      @default(10)        // 0, 5, 10, 20, 30
+  hoverActions     Boolean  @default(true)
+  defaultFont      String   @default("Inter")
+  signatureEnabled Boolean  @default(false)
+  signatureHtml    String   @default("") @db.Text
+  autoReplyEnabled Boolean  @default(false)
+  autoReplySubject String   @default("Ausência Temporária")
+  autoReplyBody    String   @default("") @db.Text
+  updatedAt        DateTime @updatedAt
+}
+
+model EmailTemplate {
+  id           String   @id @default(cuid())
+  mailboxEmail String
+  name         String
+  subject      String   @default("")
+  htmlBody     String   @db.Text
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([mailboxEmail])
+}
+
+model MailFilter {
+  id              String   @id @default(cuid())
+  mailboxEmail    String
+  name            String
+  matchFrom       String   @default("")
+  matchSubject    String   @default("")
+  actionArchive   Boolean  @default(false)
+  actionMarkRead  Boolean  @default(false)
+  actionStar      Boolean  @default(false)
+  actionLabel     String?
+  actionDelete    Boolean  @default(false)
+  actionForwardTo String?
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  @@index([mailboxEmail])
 }

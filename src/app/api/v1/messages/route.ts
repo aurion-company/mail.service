@@ -52,6 +52,7 @@ export async function GET(req: NextRequest) {
       starred: m.starred,
       hasAttachments: m.hasAttachments,
       attachments: (m.attachments as { name: string; size: string; type: string }[] | null) || undefined,
+      reactions: (m.reactions as Record<string, number> | null) || {},
       receivedAt: m.receivedAt.toISOString(),
       timeLabel: formatTimeLabel(m.receivedAt),
     }));
@@ -111,7 +112,7 @@ export async function GET(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   const body = await req.json();
-  const { id, unread, starred, folder, labels } = body;
+  const { id, unread, starred, folder, labels, reactions } = body;
 
   if (!id) {
     return NextResponse.json({ error: "ID obrigatório" }, { status: 400 });
@@ -125,6 +126,7 @@ export async function PATCH(req: NextRequest) {
         ...(typeof starred === "boolean" ? { starred } : {}),
         ...(folder ? { folder } : {}),
         ...(Array.isArray(labels) ? { labels } : {}),
+        ...(reactions && typeof reactions === "object" ? { reactions } : {}),
       },
     });
 

@@ -129,6 +129,18 @@ const ACTION_META: Record<string, { label: string; color: string }> = {
     label: "Liberado da Supressão",
     color: "bg-emerald-500/15 text-emerald-500 border-emerald-500/30",
   },
+  WEBMAIL_PREFS_UPDATED: {
+    label: "Preferências do Webmail",
+    color: "bg-blue-500/15 text-blue-500 border-blue-500/30",
+  },
+  TEMPLATE_CREATED: {
+    label: "Template Criado",
+    color: "bg-emerald-500/15 text-emerald-500 border-emerald-500/30",
+  },
+  FILTER_CREATED: {
+    label: "Filtro/Regra Criada",
+    color: "bg-indigo-500/15 text-indigo-400 border-indigo-500/30",
+  },
 };
 
 function getEntityBadge(entity: string) {

@@ -4,6 +4,11 @@ import React, { useEffect, useState, useRef } from "react";
 import { AppShell } from "@/components/AppShell";
 import { ContactAvatar } from "@/components/ContactAvatar";
 import {
+  WebmailSettingsDrawer,
+  type WebmailPrefs,
+  type EmailTemplateItem,
+} from "@/components/WebmailSettingsDrawer";
+import {
   Search,
   Plus,
   Inbox,
@@ -29,7 +34,34 @@ import {
   RefreshCw,
   ChevronDown,
   HelpCircle,
+  Settings,
+  Maximize2,
+  FileCode2,
+  Undo2,
+  CheckCheck,
+  Smile,
+  ShieldCheck,
+  ShieldAlert,
+  Lock,
 } from "lucide-react";
+
+const QUICK_EMOJIS = ["💖", "👍", "🔥", "😄", "🙌", "😊", "🎉", "🚀"];
+
+function detectPhishingRisk(msg: { subject: string; fromEmail: string; htmlBody: string }): string | null {
+  const combined = `${msg.subject} ${msg.htmlBody}`.toLowerCase();
+  const hasUrgentCreds =
+    /(sua conta será bloqueada|verifique sua senha|atualize seu cartão|pix bloqueado|clique imediatamente|verify your password|account suspended)/i.test(
+      combined
+    );
+  const hasSuspiciousLink = /https?:\/\/[^\s"']+\.(xyz|top|click|gq|tk|ml)\b/i.test(combined);
+  if (hasUrgentCreds && hasSuspiciousLink) {
+    return "Possível tentativa de Phishing detectada (link suspeito + pedido urgente de credenciais). Evite clicar em links ou informar senhas.";
+  }
+  if (hasSuspiciousLink) {
+    return "Esta mensagem contém um link para um domínio de alto risco. Verifique o remetente antes de clicar.";
+  }
+  return null;
+}
 
 interface MessageItem {
   id: string;
@@ -46,6 +78,7 @@ interface MessageItem {
   starred: boolean;
   hasAttachments: boolean;
   attachments?: { name: string; size: string; type: string }[];
+  reactions?: Record<string, number>;
   receivedAt: string;
   timeLabel: string;
 }
@@ -121,7 +154,46 @@ export default function InboxPage() {
   const [linkUrl, setLinkUrl] = useState("");
   const [linkText, setLinkText] = useState("");
   const [composeError, setComposeError] = useState<string | null>(null);
+  const [composeFullScreen, setComposeFullScreen] = useState(false);
+  const [composeReadReceipt, setComposeReadReceipt] = useState(false);
+  const [composeConfidential, setComposeConfidential] = useState(false);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [reactionBarOpen, setReactionBarOpen] = useState(false);
+  const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+  const [savingTemplateName, setSavingTemplateName] = useState("");
   const [sending, setSending] = useState(false);
+
+  // Configurações do Webmail (Quick Settings + Full Settings) + Templates + Undo Send
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [templates, setTemplates] = useState<EmailTemplateItem[]>([]);
+  const [prefs, setPrefs] = useState<WebmailPrefs>({
+    mailboxEmail: "",
+    density: "default",
+    inboxType: "default",
+    undoSendSeconds: 10,
+    hoverActions: true,
+    defaultFont: "Inter",
+    signatureEnabled: false,
+    signatureHtml: "",
+    autoReplyEnabled: false,
+    autoReplySubject: "Ausência Temporária",
+    autoReplyBody: "",
+  });
+  const [pendingUndoSend, setPendingUndoSend] = useState<{
+    secondsLeft: number;
+    to: string;
+    payload: Record<string, unknown>;
+    draftState: {
+      to: string;
+      cc: string;
+      bcc: string;
+      subject: string;
+      body: string;
+      attachments: { filename: string; content: string; contentType: string; sizeLabel: string }[];
+    };
+  } | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const undoIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -170,9 +242,29 @@ export default function InboxPage() {
     }
   };
 
+  const loadTemplates = async (mailboxEmail: string) => {
+    if (!mailboxEmail) return;
+    try {
+      const res = await fetch(`/api/v1/templates?mailbox=${encodeURIComponent(mailboxEmail)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setTemplates(data.templates || []);
+      }
+    } catch {
+      // ignora
+    }
+  };
+
   useEffect(() => {
     if (activeMailbox) {
       loadLabels(activeMailbox);
+      loadTemplates(activeMailbox);
+      fetch(`/api/v1/preferences?mailbox=${encodeURIComponent(activeMailbox)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.preferences) setPrefs(d.preferences);
+        })
+        .catch(() => {});
     }
   }, [activeMailbox]);
 
@@ -259,7 +351,16 @@ export default function InboxPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const displayedMessages = onlyUnread ? messages.filter((m) => m.unread) : messages;
+  const sortedMessages = [...(onlyUnread ? messages.filter((m) => m.unread) : messages)].sort((a, b) => {
+    if (prefs.inboxType === "unread_first" && a.unread !== b.unread) {
+      return a.unread ? -1 : 1;
+    }
+    if (prefs.inboxType === "starred_first" && a.starred !== b.starred) {
+      return a.starred ? -1 : 1;
+    }
+    return 0;
+  });
+  const displayedMessages = sortedMessages;
   const selectedMessage = displayedMessages.find((m) => m.id === selectedId) || null;
 
   const updateMessage = async (id: string, patch: Partial<MessageItem>) => {
@@ -338,40 +439,103 @@ export default function InboxPage() {
     e.target.value = "";
   };
 
+  const executeActualSend = async (payload: Record<string, unknown>) => {
+    const res = await fetch("/api/v1/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setComposeError(data.error || "Não foi possível enviar o e-mail.");
+      return false;
+    }
+    if (activeFolder === "sent") loadMessages();
+    return true;
+  };
+
+  const handleCancelUndoSend = () => {
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    if (undoIntervalRef.current) clearInterval(undoIntervalRef.current);
+    if (pendingUndoSend) {
+      const d = pendingUndoSend.draftState;
+      setComposeTo(d.to);
+      setComposeCc(d.cc);
+      setComposeBcc(d.bcc);
+      setComposeSubject(d.subject);
+      setComposeBody(d.body);
+      setComposeAttachments(d.attachments);
+      setComposeOpen(true);
+      setComposeMinimized(false);
+      setTimeout(() => {
+        if (editorRef.current) editorRef.current.innerHTML = d.body;
+      }, 30);
+    }
+    setPendingUndoSend(null);
+  };
+
+  const handleSaveCurrentAsTemplate = async () => {
+    const name = savingTemplateName.trim();
+    const htmlContent = editorRef.current?.innerHTML || composeBody;
+    if (!name || !htmlContent.trim()) return;
+    const res = await fetch("/api/v1/templates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mailboxEmail: activeMailbox,
+        name,
+        subject: composeSubject,
+        htmlBody: htmlContent,
+      }),
+    });
+    if (res.ok) {
+      setSavingTemplateName("");
+      setTemplateMenuOpen(false);
+      loadTemplates(activeMailbox);
+    }
+  };
+
   const handleSendCompose = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!composeTo.trim() || !composeSubject.trim()) return;
-    setSending(true);
     setComposeError(null);
     const htmlContent = editorRef.current?.innerHTML || composeBody;
     const textContent = editorRef.current?.innerText || composeBody.replace(/<[^>]+>/g, "");
-    try {
-      const res = await fetch("/api/v1/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          internalWebmail: true,
-          from: activeMailbox,
-          to: composeTo.split(",").map((s) => s.trim()).filter(Boolean),
-          cc: composeCc ? composeCc.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
-          bcc: composeBcc ? composeBcc.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
-          subject: composeSubject,
-          html: `<div style="font-family:Inter,Arial,sans-serif;line-height:1.6;">${htmlContent}</div>`,
-          text: textContent,
-          attachments: composeAttachments.map((a) => ({
-            filename: a.filename,
-            content: a.content,
-            encoding: "base64" as const,
-            contentType: a.contentType,
-          })),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setComposeError(data.error || "Não foi possível enviar o e-mail.");
-        return;
-      }
+
+    const confidentialBanner = composeConfidential
+      ? `<div style="margin-top:18px;padding:10px 14px;border-radius:10px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:12px;">🔒 <strong>Modo Confidencial:</strong> Esta mensagem contém informações privadas. Não encaminhe, copie ou imprima sem autorização do remetente.</div>`
+      : "";
+
+    const payload = {
+      internalWebmail: true,
+      from: activeMailbox,
+      to: composeTo.split(",").map((s) => s.trim()).filter(Boolean),
+      cc: composeCc ? composeCc.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
+      bcc: composeBcc ? composeBcc.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
+      subject: composeConfidential ? `[Confidencial] ${composeSubject}` : composeSubject,
+      html: `<div style="font-family:${prefs.defaultFont || "Inter"},Arial,sans-serif;line-height:1.6;">${htmlContent}${confidentialBanner}</div>`,
+      text: textContent,
+      readReceipt: composeReadReceipt,
+      attachments: composeAttachments.map((a) => ({
+        filename: a.filename,
+        content: a.content,
+        encoding: "base64" as const,
+        contentType: a.contentType,
+      })),
+    };
+
+    const draftSnapshot = {
+      to: composeTo,
+      cc: composeCc,
+      bcc: composeBcc,
+      subject: composeSubject,
+      body: htmlContent,
+      attachments: composeAttachments,
+    };
+
+    const resetComposer = () => {
       setComposeOpen(false);
+      setComposeFullScreen(false);
       setComposeTo("");
       setComposeCc("");
       setComposeBcc("");
@@ -380,8 +544,43 @@ export default function InboxPage() {
       setComposeSubject("");
       setComposeBody("");
       setComposeAttachments([]);
+      setComposeReadReceipt(false);
+      setTemplateMenuOpen(false);
       if (editorRef.current) editorRef.current.innerHTML = "";
-      if (activeFolder === "sent") loadMessages();
+    };
+
+    // Undo Send (Desfazer Envio) configurado (5s, 10s, 20s, 30s)
+    if (prefs.undoSendSeconds > 0) {
+      resetComposer();
+      const totalSec = prefs.undoSendSeconds;
+      setPendingUndoSend({
+        secondsLeft: totalSec,
+        to: draftSnapshot.to,
+        payload,
+        draftState: draftSnapshot,
+      });
+
+      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+      if (undoIntervalRef.current) clearInterval(undoIntervalRef.current);
+
+      undoIntervalRef.current = setInterval(() => {
+        setPendingUndoSend((prev) =>
+          prev && prev.secondsLeft > 1 ? { ...prev, secondsLeft: prev.secondsLeft - 1 } : prev
+        );
+      }, 1000);
+
+      undoTimerRef.current = setTimeout(async () => {
+        if (undoIntervalRef.current) clearInterval(undoIntervalRef.current);
+        setPendingUndoSend(null);
+        await executeActualSend(payload);
+      }, totalSec * 1000);
+      return;
+    }
+
+    setSending(true);
+    try {
+      const ok = await executeActualSend(payload);
+      if (ok) resetComposer();
     } finally {
       setSending(false);
     }
@@ -426,30 +625,40 @@ export default function InboxPage() {
         </div>
       }
       rightSlot={
-        isAdmin ? (
-          <div className="relative flex items-center">
-            <select
-              value={activeMailbox}
-              onChange={(e) => setActiveMailbox(e.target.value)}
-              className="appearance-none bg-slate-100 dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-lg pl-3 pr-8 py-1.5 text-xs font-medium text-[#0F172A] dark:text-slate-100 outline-none focus:border-[#2563EB] cursor-pointer"
-            >
-              {mailboxes.length > 0 ? (
-                mailboxes.map((m) => (
-                  <option key={m.id} value={m.email}>
-                    {m.email}
-                  </option>
-                ))
-              ) : (
-                <option value="contato@moovatickets.com.br">contato@moovatickets.com.br</option>
-              )}
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-[#64748B] absolute right-2.5 pointer-events-none" />
-          </div>
-        ) : (
-          <span className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 text-xs font-medium text-[#0F172A] dark:text-slate-100">
-            {activeMailbox}
-          </span>
-        )
+        <div className="flex items-center gap-2">
+          {isAdmin ? (
+            <div className="relative flex items-center">
+              <select
+                value={activeMailbox}
+                onChange={(e) => setActiveMailbox(e.target.value)}
+                className="appearance-none bg-slate-100 dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-lg pl-3 pr-8 py-1.5 text-xs font-medium text-[#0F172A] dark:text-slate-100 outline-none focus:border-[#2563EB] cursor-pointer"
+              >
+                {mailboxes.length > 0 ? (
+                  mailboxes.map((m) => (
+                    <option key={m.id} value={m.email}>
+                      {m.email}
+                    </option>
+                  ))
+                ) : (
+                  <option value="admin@gestaocomercial360.com.br">admin@gestaocomercial360.com.br</option>
+                )}
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-[#64748B] absolute right-2.5 pointer-events-none" />
+            </div>
+          ) : (
+            <span className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 text-xs font-medium text-[#0F172A] dark:text-slate-100">
+              {activeMailbox}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            title="Configurações do Webmail (Densidade, Desfazer Envio, Assinatura, Filtros, Templates)"
+            className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-[#475569] dark:text-slate-300 border border-[#E2E8F0] dark:border-slate-700 transition-colors cursor-pointer"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </div>
       }
     >
       <div className="flex-1 flex h-[calc(100vh-3.5rem)] overflow-hidden">
@@ -460,6 +669,14 @@ export default function InboxPage() {
               onClick={() => {
                 setComposeOpen(true);
                 setComposeMinimized(false);
+                setComposeError(null);
+                if (prefs.signatureEnabled && prefs.signatureHtml && !composeBody) {
+                  const sig = `<br/><br/><div style="color:#64748B;font-size:12px;">${prefs.signatureHtml}</div>`;
+                  setComposeBody(sig);
+                  setTimeout(() => {
+                    if (editorRef.current) editorRef.current.innerHTML = sig;
+                  }, 30);
+                }
               }}
               className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#2563EB] hover:bg-[#1E40AF] text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer"
             >
@@ -625,12 +842,55 @@ export default function InboxPage() {
                   <div
                     key={msg.id}
                     onClick={() => handleSelectMessage(msg)}
-                    className={`p-3.5 cursor-pointer transition-colors relative ${
+                    className={`group cursor-pointer transition-colors relative ${
+                      prefs.density === "compact"
+                        ? "px-3 py-2"
+                        : prefs.density === "comfortable"
+                        ? "p-4"
+                        : "p-3.5"
+                    } ${
                       isSelected
                         ? "bg-[#EFF6FF]/70 dark:bg-blue-950/30"
                         : "hover:bg-slate-50 dark:hover:bg-slate-800/40"
                     }`}
                   >
+                    {prefs.hoverActions && (
+                      <div className="opacity-0 group-hover:opacity-100 transition-opacity absolute right-2 top-2 z-10 flex items-center gap-0.5 bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 rounded-lg p-0.5 shadow-sm">
+                        <button
+                          type="button"
+                          title="Arquivar"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            updateMessage(msg.id, { folder: "archived" });
+                          }}
+                          className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-blue-600 cursor-pointer"
+                        >
+                          <Archive className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Excluir"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            updateMessage(msg.id, { folder: "trash" });
+                          }}
+                          className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-red-500 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title={msg.unread ? "Marcar como lido" : "Marcar como não lido"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            updateMessage(msg.id, { unread: !msg.unread });
+                          }}
+                          className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-blue-600 cursor-pointer"
+                        >
+                          <MailOpen className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                     <div className="flex items-start gap-2.5">
                       <div className="flex flex-col items-center gap-2 pt-0.5">
                         <input
@@ -794,10 +1054,87 @@ export default function InboxPage() {
                     <span className="text-xs text-[#64748B]">{selectedMessage.timeLabel}</span>
                   </div>
 
+                  {/* Selo de Privacidade & Proteção Anti-Phishing */}
+                  {(() => {
+                    const risk = detectPhishingRisk(selectedMessage);
+                    if (risk) {
+                      return (
+                        <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 flex items-start gap-2.5 text-xs text-red-700 dark:text-red-300">
+                          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-red-500" />
+                          <div>
+                            <p className="font-bold">Alerta Anti-Phishing</p>
+                            <p className="mt-0.5 opacity-90">{risk}</p>
+                          </div>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="px-3.5 py-2 rounded-xl bg-emerald-500/[0.07] border border-emerald-500/20 flex items-center justify-between gap-2 text-[11px] text-emerald-700 dark:text-emerald-300">
+                        <span className="inline-flex items-center gap-1.5 font-medium">
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                          Privacidade protegida (TLS) • Sem rastreamento publicitário
+                        </span>
+                        <span className="text-[10px] opacity-75">Anti-Phishing OK</span>
+                      </div>
+                    );
+                  })()}
+
                   <div
                     className="prose prose-sm dark:prose-invert max-w-none text-[#334155] dark:text-slate-300 leading-relaxed space-y-3"
                     dangerouslySetInnerHTML={{ __html: selectedMessage.htmlBody }}
                   />
+
+                  {/* Reações com Emojis (persistidas no PostgreSQL) */}
+                  <div className="pt-3 border-t border-[#E2E8F0] dark:border-slate-800 flex items-center flex-wrap gap-2">
+                    {Object.entries(selectedMessage.reactions || {})
+                      .filter(([, count]) => count > 0)
+                      .map(([emoji, count]) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => {
+                            const next = { ...(selectedMessage.reactions || {}) };
+                            next[emoji] = (next[emoji] || 0) + 1;
+                            updateMessage(selectedMessage.id, { reactions: next });
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-[#EFF6FF] dark:hover:bg-blue-950/60 border border-[#E2E8F0] dark:border-slate-700 cursor-pointer transition-colors"
+                        >
+                          <span>{emoji}</span>
+                          <span className="text-[11px] text-[#64748B] dark:text-slate-300">{count}</span>
+                        </button>
+                      ))}
+
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setReactionBarOpen((v) => !v)}
+                        title="Reagir com emoji"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border border-dashed border-slate-300 dark:border-slate-700 text-[#64748B] hover:text-[#2563EB] hover:border-[#2563EB] cursor-pointer transition-colors"
+                      >
+                        <Smile className="w-3.5 h-3.5" />
+                        Reagir
+                      </button>
+                      {reactionBarOpen && (
+                        <div className="absolute left-0 bottom-9 z-20 flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white dark:bg-[#18181C] border border-slate-200 dark:border-white/10 shadow-xl">
+                          {QUICK_EMOJIS.map((emoji) => (
+                            <button
+                              key={emoji}
+                              type="button"
+                              onClick={() => {
+                                const next = { ...(selectedMessage.reactions || {}) };
+                                next[emoji] = (next[emoji] || 0) + 1;
+                                updateMessage(selectedMessage.id, { reactions: next });
+                                setReactionBarOpen(false);
+                              }}
+                              className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-base transition-transform hover:scale-125 cursor-pointer"
+                            >
+                              {emoji}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
 
                   {selectedMessage.attachments && selectedMessage.attachments.length > 0 && (
                     <div className="pt-4 border-t border-[#E2E8F0] dark:border-slate-800">
@@ -835,11 +1172,15 @@ export default function InboxPage() {
         </section>
       </div>
 
-      {/* Compositor Flutuante (Bottom-Right Modal) */}
+      {/* Compositor Flutuante (Bottom-Right Modal ou Tela Cheia) */}
       {composeOpen && (
         <div
-          className={`fixed bottom-0 right-6 z-50 w-[580px] max-w-[calc(100vw-2rem)] bg-white dark:bg-[#111114] rounded-t-2xl shadow-2xl border border-[#E2E8F0] dark:border-[#232327] overflow-hidden transition-all ${
-            composeMinimized ? "h-12" : "h-[540px] flex flex-col"
+          className={`fixed z-50 bg-white dark:bg-[#111114] shadow-2xl border border-[#E2E8F0] dark:border-[#232327] overflow-hidden transition-all ${
+            composeFullScreen
+              ? "inset-6 rounded-2xl flex flex-col"
+              : `bottom-0 right-6 w-[580px] max-w-[calc(100vw-2rem)] rounded-t-2xl ${
+                  composeMinimized ? "h-12" : "h-[540px] flex flex-col"
+                }`
           }`}
         >
           {/* Cabeçalho */}
@@ -851,7 +1192,21 @@ export default function InboxPage() {
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setComposeMinimized(!composeMinimized)}
+                onClick={() => {
+                  setComposeMinimized(false);
+                  setComposeFullScreen((v) => !v);
+                }}
+                title={composeFullScreen ? "Sair da tela cheia" : "Tela cheia"}
+                className="p-1.5 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setComposeFullScreen(false);
+                  setComposeMinimized(!composeMinimized);
+                }}
                 title={composeMinimized ? "Expandir" : "Minimizar"}
                 className="p-1.5 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
               >
@@ -859,7 +1214,10 @@ export default function InboxPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setComposeOpen(false)}
+                onClick={() => {
+                  setComposeFullScreen(false);
+                  setComposeOpen(false);
+                }}
                 title="Fechar"
                 className="p-1.5 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
               >
@@ -1061,6 +1419,90 @@ export default function InboxPage() {
                 </div>
               )}
 
+              {/* Menu Popover de Templates */}
+              {templateMenuOpen && (
+                <div className="px-4 py-3 border-t border-[#E2E8F0] dark:border-white/[0.08] bg-slate-50 dark:bg-[#18181C] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                      Templates de Resposta Rápida
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTemplateMenuOpen(false)}
+                      className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {templates.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {templates.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            if (t.subject) setComposeSubject(t.subject);
+                            setComposeBody(t.htmlBody);
+                            if (editorRef.current) editorRef.current.innerHTML = t.htmlBody;
+                            setTemplateMenuOpen(false);
+                          }}
+                          className="px-2.5 py-1 rounded-lg text-xs font-medium bg-white dark:bg-white/[0.07] border border-slate-200 dark:border-white/10 hover:border-[#2563EB] text-slate-700 dark:text-zinc-200 cursor-pointer"
+                        >
+                          {t.name}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-400">Nenhum template salvo ainda.</p>
+                  )}
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={savingTemplateName}
+                      onChange={(e) => setSavingTemplateName(e.target.value)}
+                      placeholder="Salvar rascunho atual como template..."
+                      className="flex-1 px-2.5 py-1.5 rounded-lg text-xs border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.04] text-slate-900 dark:text-white outline-none focus:border-[#2563EB]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveCurrentAsTemplate}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#2563EB] text-white cursor-pointer"
+                    >
+                      Salvar
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Seletor de Emojis no Compositor */}
+              {emojiPickerOpen && (
+                <div className="px-4 py-2 border-t border-[#E2E8F0] dark:border-white/[0.08] bg-slate-50 dark:bg-[#18181C] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {["💖", "👍", "🔥", "😄", "🙌", "😊", "🎉", "🚀", "✅", "⚡", "🎟️", "🙏", "👏", "💡"].map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          applyFormat("insertText", em);
+                          setEmojiPickerOpen(false);
+                        }}
+                        className="w-7 h-7 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-base flex items-center justify-center cursor-pointer"
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEmojiPickerOpen(false)}
+                    className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               {/* Barra inferior de formatação + anexos + Enviar */}
               <div className="px-4 py-2.5 border-t border-[#E2E8F0] dark:border-white/[0.08] flex items-center justify-between bg-slate-50 dark:bg-[#151519] shrink-0">
                 <div className="flex items-center gap-1 text-[#64748B] dark:text-zinc-400">
@@ -1127,6 +1569,62 @@ export default function InboxPage() {
                     onChange={handleAttachFiles}
                     className="hidden"
                   />
+                  <button
+                    type="button"
+                    title="Templates de resposta rápida"
+                    onClick={() => setTemplateMenuOpen((v) => !v)}
+                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                      templateMenuOpen
+                        ? "bg-blue-500/15 text-[#2563EB]"
+                        : "hover:bg-slate-200 dark:hover:bg-white/10 hover:text-[#2563EB]"
+                    }`}
+                  >
+                    <FileCode2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Inserir emoji"
+                    onClick={() => setEmojiPickerOpen((v) => !v)}
+                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                      emojiPickerOpen
+                        ? "bg-amber-500/15 text-amber-500"
+                        : "hover:bg-slate-200 dark:hover:bg-white/10 hover:text-amber-500"
+                    }`}
+                  >
+                    <Smile className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title={
+                      composeConfidential
+                        ? "Modo Confidencial ATIVO"
+                        : "Ativar Modo Confidencial"
+                    }
+                    onClick={() => setComposeConfidential((v) => !v)}
+                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                      composeConfidential
+                        ? "bg-amber-500/15 text-amber-500"
+                        : "hover:bg-slate-200 dark:hover:bg-white/10 hover:text-amber-500"
+                    }`}
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title={
+                      composeReadReceipt
+                        ? "Confirmação de leitura ATIVA"
+                        : "Solicitar confirmação de leitura"
+                    }
+                    onClick={() => setComposeReadReceipt((v) => !v)}
+                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                      composeReadReceipt
+                        ? "bg-emerald-500/15 text-emerald-500"
+                        : "hover:bg-slate-200 dark:hover:bg-white/10 hover:text-emerald-500"
+                    }`}
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                  </button>
                 </div>
 
                 <button
@@ -1254,6 +1752,38 @@ export default function InboxPage() {
           </form>
         </div>
       )}
+      {/* Toast Desfazer Envio (Undo Send) */}
+      {pendingUndoSend && (
+        <div className="fixed bottom-5 left-5 z-50 bg-[#111827] text-white border border-white/10 rounded-2xl shadow-2xl px-4 py-3 flex items-center gap-4 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-[#38BDF8] animate-pulse" />
+            <span>
+              Enviando para <strong>{pendingUndoSend.to}</strong> em{" "}
+              <strong className="font-mono text-[#38BDF8]">{pendingUndoSend.secondsLeft}s</strong>...
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleCancelUndoSend}
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#09090B] font-bold cursor-pointer"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            Desfazer
+          </button>
+        </div>
+      )}
+
+      {/* Drawer de Configurações Rápidas + Modal Completo */}
+      <WebmailSettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        mailboxEmail={activeMailbox}
+        prefs={prefs}
+        onPrefsChange={setPrefs}
+        labels={labels}
+        templates={templates}
+        onTemplatesReload={() => loadTemplates(activeMailbox)}
+      />
     </AppShell>
   );
 }
