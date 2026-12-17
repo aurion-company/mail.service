@@ -34,6 +34,27 @@ export function getStalwartBaseUrl(): string {
   ).replace(/\/+$/, "");
 }
 
+async function fetchJmapEndpoint(
+  baseUrl: string,
+  authHeader: string,
+  methodCalls: unknown[],
+  extraHeaders?: Record<string, string>
+) {
+  return fetch(`${baseUrl.replace(/\/+$/, "")}/jmap/`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: authHeader,
+      ...(extraHeaders || {}),
+    },
+    body: JSON.stringify({
+      using: ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
+      methodCalls,
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+}
+
 async function stalwartJmapCall(methodCalls: unknown[]): Promise<{
   ok: boolean;
   status: number;
@@ -50,44 +71,48 @@ async function stalwartJmapCall(methodCalls: unknown[]): Promise<{
     };
   }
 
-  try {
-    const res = await fetch(`${getStalwartBaseUrl()}/jmap/`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: authHeader,
-      },
-      body: JSON.stringify({
-        using: ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
-        methodCalls,
-      }),
-      signal: AbortSignal.timeout(10000),
-    });
+  const primaryUrl = getStalwartBaseUrl();
+  const fallbackHost = (process.env.STALWART_HOST || process.env.VPS_PUBLIC_IP || "46.224.103.31").trim();
+  const fallbackUrl = `http://${fallbackHost}:8081`;
+  const mailHostname = (process.env.VPS_MAIL_HOSTNAME || "stalwart.gestaocomercial360.com.br").trim();
 
-    if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      return {
-        ok: false,
-        status: res.status,
-        responses: [],
-        error: `Stalwart JMAP HTTP ${res.status}: ${text.slice(0, 140)}`,
-      };
-    }
-
-    const json = await res.json();
-    return {
-      ok: true,
-      status: res.status,
-      responses: Array.isArray(json?.methodResponses) ? json.methodResponses : [],
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      status: 0,
-      responses: [],
-      error: err instanceof Error ? err.message : "Erro ao conectar no Stalwart JMAP",
-    };
+  const attempts: { url: string; headers?: Record<string, string> }[] = [
+    { url: primaryUrl },
+  ];
+  if (primaryUrl !== fallbackUrl) {
+    attempts.push({ url: fallbackUrl, headers: { Host: mailHostname } });
   }
+
+  let lastStatus = 0;
+  let lastError = "Erro ao conectar no Stalwart JMAP";
+
+  for (const attempt of attempts) {
+    try {
+      const res = await fetchJmapEndpoint(attempt.url, authHeader, methodCalls, attempt.headers);
+      if (res.ok) {
+        const json = await res.json();
+        return {
+          ok: true,
+          status: res.status,
+          responses: Array.isArray(json?.methodResponses) ? json.methodResponses : [],
+        };
+      }
+      lastStatus = res.status;
+      const text = await res.text().catch(() => "");
+      lastError = `Stalwart JMAP HTTP ${res.status}: ${text.slice(0, 140)}`;
+      // Se não for 502/503/504, não precisa tentar fallback de rede
+      if (res.status < 500) break;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : "Erro ao conectar no Stalwart JMAP";
+    }
+  }
+
+  return {
+    ok: false,
+    status: lastStatus,
+    responses: [],
+    error: lastError,
+  };
 }
 
 export async function testStalwartConnection(): Promise<{
