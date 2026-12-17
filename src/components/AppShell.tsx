@@ -32,6 +32,11 @@ interface TenantBranding {
   logoUrl: string | null;
 }
 
+// Cache em memória no cliente para evitar flicker/pulo do menu ao trocar de página
+let cachedUser: AuthUser | null = null;
+let cachedBranding: TenantBranding | null = null;
+let cachedUiStyle: "mailflare" | "obsidian" | null = null;
+
 interface AppShellProps {
   children: React.ReactNode;
   rightSlot?: React.ReactNode;
@@ -42,9 +47,11 @@ export function AppShell({ children, rightSlot, centerSlot }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [dark, setDark] = useState(false);
-  const [uiStyle, setUiStyle] = useState<"mailflare" | "obsidian">("mailflare");
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [branding, setBranding] = useState<TenantBranding | null>(null);
+  const [uiStyle, setUiStyle] = useState<"mailflare" | "obsidian">(
+    () => cachedUiStyle || "mailflare"
+  );
+  const [user, setUser] = useState<AuthUser | null>(() => cachedUser);
+  const [branding, setBranding] = useState<TenantBranding | null>(() => cachedBranding);
   const [newPwd, setNewPwd] = useState("");
   const [confirmNewPwd, setConfirmNewPwd] = useState("");
   const [pwdError, setPwdError] = useState<string | null>(null);
@@ -84,10 +91,12 @@ export function AppShell({ children, rightSlot, centerSlot }: AppShellProps) {
   useEffect(() => {
     const savedStyle = localStorage.getItem("aurionmail-ui-style");
     if (savedStyle === "obsidian") {
+      cachedUiStyle = "obsidian";
       setUiStyle("obsidian");
       document.documentElement.classList.add("dark");
       setDark(true);
     } else {
+      cachedUiStyle = "mailflare";
       const saved = localStorage.getItem("mailhub-theme");
       if (saved === "dark") {
         document.documentElement.classList.add("dark");
@@ -97,14 +106,21 @@ export function AppShell({ children, rightSlot, centerSlot }: AppShellProps) {
     fetch("/api/auth/me")
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data?.user) setUser(data.user);
-        if (data?.branding) setBranding(data.branding);
+        if (data?.user) {
+          cachedUser = data.user;
+          setUser(data.user);
+        }
+        if (data?.branding !== undefined) {
+          cachedBranding = data.branding;
+          setBranding(data.branding);
+        }
       })
       .catch(() => {});
   }, []);
 
   const toggleUiStyle = () => {
     const next = uiStyle === "mailflare" ? "obsidian" : "mailflare";
+    cachedUiStyle = next;
     setUiStyle(next);
     localStorage.setItem("aurionmail-ui-style", next);
     if (next === "obsidian") {
@@ -126,6 +142,8 @@ export function AppShell({ children, rightSlot, centerSlot }: AppShellProps) {
   };
 
   const handleLogout = async () => {
+    cachedUser = null;
+    cachedBranding = null;
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();
