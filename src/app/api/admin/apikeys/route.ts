@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore, generateApiKey } from "@/lib/store";
 import { prisma } from "@/lib/prisma";
+import { recordAuditLog } from "@/lib/audit";
 
 export async function GET() {
   try {
@@ -47,6 +48,12 @@ export async function POST(req: NextRequest) {
         rateLimitPerMin: Number(rateLimitPerMin) || 120,
         active: true,
       },
+    });
+    await recordAuditLog({
+      action: "APIKEY_CREATED",
+      entity: "apikey",
+      target: created.name,
+      details: { keyPrefix: created.keyPrefix, rateLimitPerMin: created.rateLimitPerMin },
     });
     return NextResponse.json(
       {
@@ -96,7 +103,12 @@ export async function DELETE(req: NextRequest) {
   const id = searchParams.get("id") || "";
 
   try {
-    await prisma.apiKey.delete({ where: { id } });
+    const deleted = await prisma.apiKey.delete({ where: { id } });
+    await recordAuditLog({
+      action: "APIKEY_REVOKED",
+      entity: "apikey",
+      target: deleted.name,
+    });
     return NextResponse.json({ deleted: true });
   } catch {
     const store = getStore();

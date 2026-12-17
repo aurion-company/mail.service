@@ -24,6 +24,8 @@ import {
   Send,
   Trash2,
   Archive,
+  ClipboardList,
+  Shield,
 } from "lucide-react";
 
 interface AuthUser {
@@ -63,6 +65,7 @@ export function ObsidianShell({
   const [collapsed, setCollapsed] = useState(() => cachedCollapsed);
   const [foldersOpen, setFoldersOpen] = useState(true);
   const [cloudOpen, setCloudOpen] = useState(true);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const toggleCollapsed = () => {
     const next = !collapsed;
@@ -79,6 +82,7 @@ export function ObsidianShell({
         { href: "/admin/domains", label: "Domínios", icon: Globe, exact: false },
         { href: "/admin/mailboxes", label: "Caixas", icon: Mail, exact: false },
         { href: "/admin/logs", label: "Disparos & API", icon: Activity, exact: false },
+        { href: "/admin/audit", label: "Auditoria", icon: ClipboardList, exact: false },
       ]
     : [
         { href: "/inbox", label: "Entrada", icon: Inbox, exact: false },
@@ -147,10 +151,14 @@ export function ObsidianShell({
             )}
           </div>
 
-          {/* Card de Perfil do Usuário (AeroBox User Pill) */}
+          {/* Card de Perfil do Usuário (AeroBox User Pill Interativo) */}
           {!collapsed && (
             <div className="px-3.5 pt-3.5">
-              <div className="p-2.5 rounded-2xl bg-[#18181C] border border-white/[0.07] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] flex items-center justify-between gap-2.5">
+              <button
+                type="button"
+                onClick={() => setProfileOpen((v) => !v)}
+                className="w-full p-2.5 rounded-2xl bg-[#18181C] hover:bg-[#1E1E24] border border-white/[0.07] hover:border-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] flex items-center justify-between gap-2.5 transition-colors cursor-pointer text-left"
+              >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#2B85FF] via-[#6D0042] to-[#8C0052] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm">
                     {initials}
@@ -164,8 +172,64 @@ export function ObsidianShell({
                     </p>
                   </div>
                 </div>
-                <ChevronDown className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-              </div>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-150 ${
+                    profileOpen ? "rotate-180 text-white" : ""
+                  }`}
+                />
+              </button>
+
+              {profileOpen && (
+                <div className="mt-2 p-2 rounded-2xl bg-[#16161B] border border-white/[0.09] shadow-xl space-y-1 text-xs">
+                  <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-white/[0.06] mb-1">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      <Shield className="w-3 h-3 text-[#2B85FF]" />
+                      {isAdmin ? "Super Admin" : "Usuário"}
+                    </span>
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+                  </div>
+                  <Link
+                    href="/inbox"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-zinc-300 hover:text-white hover:bg-white/[0.06] transition-colors"
+                  >
+                    <Inbox className="w-3.5 h-3.5 text-zinc-400" />
+                    Abrir Webmail
+                  </Link>
+                  {isAdmin && (
+                    <Link
+                      href="/admin/audit"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-zinc-300 hover:text-white hover:bg-white/[0.06] transition-colors"
+                    >
+                      <ClipboardList className="w-3.5 h-3.5 text-[#2B85FF]" />
+                      Logs de Auditoria
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      onSwitchDesign();
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-zinc-300 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#2B85FF]" />
+                    Alternar Tema Clássico
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      onLogout();
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Sair da Conta
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -249,11 +313,15 @@ export function ObsidianShell({
                       <span className="text-xs">Caixas Ativas</span>
                     </Link>
                     <Link
-                      href="/admin/logs"
-                      className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.04]"
+                      href="/admin/audit"
+                      className={`flex items-center gap-2.5 px-2 py-1.5 rounded-lg transition-colors ${
+                        pathname === "/admin/audit"
+                          ? "bg-white/[0.07] text-white font-medium"
+                          : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
+                      }`}
                     >
                       <FileText className="w-3.5 h-3.5 text-[#2B85FF]" />
-                      <span className="text-xs">Logs API.json</span>
+                      <span className="text-xs">Logs de Auditoria</span>
                     </Link>
                   </div>
                 )}

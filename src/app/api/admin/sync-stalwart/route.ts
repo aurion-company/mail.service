@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { listStalwartPrincipals } from "@/lib/stalwart";
+import { recordAuditLog } from "@/lib/audit";
 
 export async function POST() {
   const [domRes, accRes] = await Promise.all([
@@ -115,6 +116,13 @@ export async function POST() {
       });
       mailboxesImported++;
     }
+
+    await recordAuditLog({
+      action: "STALWART_SYNC",
+      entity: "system",
+      target: "stalwart",
+      details: { domainsImported, mailboxesImported },
+    });
 
     return NextResponse.json({
       synced: true,

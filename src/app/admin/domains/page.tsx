@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import {
   Globe,
   Plus,
@@ -225,10 +226,24 @@ export default function DomainsPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Remover este domínio do Mail Hub?")) return;
-    await fetch(`/api/admin/domains?id=${id}`, { method: "DELETE" });
-    setDomains((prev) => prev.filter((d) => d.id !== id));
+  const [deleteTarget, setDeleteTarget] = useState<DomainItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleDelete = (id: string) => {
+    const found = domains.find((d) => d.id === id) || null;
+    setDeleteTarget(found);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await fetch(`/api/admin/domains?id=${deleteTarget.id}`, { method: "DELETE" });
+      setDomains((prev) => prev.filter((d) => d.id !== deleteTarget.id));
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const copyText = (key: string, value: string) => {
@@ -685,6 +700,17 @@ export default function DomainsPage() {
           </form>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Remover Domínio"
+        description="Esta ação remove o domínio e suas configurações de roteamento do AurionMail. As caixas vinculadas a este domínio serão removidas do banco."
+        targetLabel={deleteTarget?.name}
+        confirmText="Sim, remover domínio"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </AppShell>
   );
 }

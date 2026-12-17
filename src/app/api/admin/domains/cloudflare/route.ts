@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/store";
 import { prisma } from "@/lib/prisma";
 import { syncDomainToCloudflare } from "@/lib/cloudflare";
+import { recordAuditLog } from "@/lib/audit";
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
@@ -37,6 +38,16 @@ export async function POST(req: NextRequest) {
             },
           })
         : dbDomain;
+
+      await recordAuditLog({
+        action: "CLOUDFLARE_DNS_SYNC",
+        entity: "domain",
+        target: dbDomain.name,
+        details: {
+          success: result.success,
+          recordsSynced: result.records?.length ?? 0,
+        },
+      });
 
       return NextResponse.json(
         {
@@ -79,6 +90,13 @@ export async function POST(req: NextRequest) {
     domain.status = "ACTIVE";
     domain.lastCheckedAt = new Date().toISOString();
   }
+
+  await recordAuditLog({
+    action: "CLOUDFLARE_DNS_SYNC",
+    entity: "domain",
+    target: domain.name,
+    details: { success: result.success },
+  });
 
   return NextResponse.json(
     {

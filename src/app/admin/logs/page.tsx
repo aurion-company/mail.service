@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import {
   Key,
   Plus,
@@ -139,10 +140,24 @@ export default function LogsPage() {
     }
   };
 
-  const handleDeleteKey = async (id: string) => {
-    if (!confirm("Revogar esta API Key?")) return;
-    await fetch(`/api/admin/apikeys?id=${id}`, { method: "DELETE" });
-    setApiKeys((prev) => prev.filter((k) => k.id !== id));
+  const [revokeTarget, setRevokeTarget] = useState<ApiKeyItem | null>(null);
+  const [revoking, setRevoking] = useState(false);
+
+  const handleDeleteKey = (id: string) => {
+    const found = apiKeys.find((k) => k.id === id) || null;
+    setRevokeTarget(found);
+  };
+
+  const confirmRevokeKey = async () => {
+    if (!revokeTarget) return;
+    setRevoking(true);
+    try {
+      await fetch(`/api/admin/apikeys?id=${revokeTarget.id}`, { method: "DELETE" });
+      setApiKeys((prev) => prev.filter((k) => k.id !== revokeTarget.id));
+      setRevokeTarget(null);
+    } finally {
+      setRevoking(false);
+    }
   };
 
   const handleSendSimulation = async (e: React.FormEvent) => {
@@ -753,6 +768,17 @@ export default function LogsPage() {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(revokeTarget)}
+        title="Revogar API Key"
+        description="Sistemas integrados que estiverem utilizando esta chave perderão imediatamente o acesso para disparar e-mails pela API."
+        targetLabel={revokeTarget ? `${revokeTarget.name} (${revokeTarget.keyPrefix}...)` : undefined}
+        confirmText="Sim, revogar chave"
+        loading={revoking}
+        onConfirm={confirmRevokeKey}
+        onCancel={() => setRevokeTarget(null)}
+      />
     </AppShell>
   );
 }

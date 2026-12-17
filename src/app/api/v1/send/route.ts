@@ -137,25 +137,46 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Registra na pasta Enviados do Webmail
-    const store = getStore();
-    store.messages.unshift({
-      id: `msg_${Date.now()}`,
-      mailbox: from,
-      folder: "sent",
-      labels: [],
-      fromName: systemName,
-      fromEmail: from,
-      toEmail: toStr,
-      subject,
-      preview: (text || html || "").replace(/<[^>]+>/g, "").slice(0, 120),
-      htmlBody: html || `<p>${text || ""}</p>`,
-      unread: false,
-      starred: false,
-      hasAttachments: false,
-      receivedAt: new Date().toISOString(),
-      timeLabel: "Agora",
-    });
+    // Registra na pasta Enviados do Webmail (PostgreSQL + fallback memória)
+    const msgPreview = (text || html || "").replace(/<[^>]+>/g, "").slice(0, 120);
+    const msgHtml = html || `<p>${text || ""}</p>`;
+    try {
+      await prisma.webmailMessage.create({
+        data: {
+          mailbox: from,
+          folder: "sent",
+          labels: [],
+          fromName: systemName,
+          fromEmail: from,
+          toEmail: toStr,
+          subject,
+          preview: msgPreview,
+          htmlBody: msgHtml,
+          unread: false,
+          starred: false,
+          hasAttachments: false,
+        },
+      });
+    } catch {
+      const store = getStore();
+      store.messages.unshift({
+        id: `msg_${Date.now()}`,
+        mailbox: from,
+        folder: "sent",
+        labels: [],
+        fromName: systemName,
+        fromEmail: from,
+        toEmail: toStr,
+        subject,
+        preview: msgPreview,
+        htmlBody: msgHtml,
+        unread: false,
+        starred: false,
+        hasAttachments: false,
+        receivedAt: new Date().toISOString(),
+        timeLabel: "Agora",
+      });
+    }
 
     return NextResponse.json(
       {

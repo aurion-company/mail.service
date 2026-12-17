@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/store";
 import { prisma } from "@/lib/prisma";
 import { syncDomainToStalwart } from "@/lib/stalwart";
+import { recordAuditLog } from "@/lib/audit";
 
 export async function GET() {
   const vpsPublicIp = process.env.VPS_PUBLIC_IP || "46.224.103.31";
@@ -55,6 +56,12 @@ export async function POST(req: NextRequest) {
         dkimPublicKey,
         lastCheckedAt: new Date(),
       },
+    });
+    await recordAuditLog({
+      action: "DOMAIN_CREATED",
+      entity: "domain",
+      target: rawName,
+      details: { brandName, hasLogo: Boolean(logoUrl), stalwartSynced: stalwart.synced },
     });
     return NextResponse.json(
       {
@@ -112,6 +119,12 @@ export async function PATCH(req: NextRequest) {
         logoUrl: cleanLogo,
       },
     });
+    await recordAuditLog({
+      action: "DOMAIN_BRANDING_UPDATED",
+      entity: "domain",
+      target: updated.name,
+      details: { brandName: cleanBrand, hasLogo: Boolean(cleanLogo) },
+    });
     return NextResponse.json({
       domain: {
         ...updated,
@@ -136,7 +149,12 @@ export async function DELETE(req: NextRequest) {
   const id = searchParams.get("id") || "";
 
   try {
-    await prisma.domain.delete({ where: { id } });
+    const deleted = await prisma.domain.delete({ where: { id } });
+    await recordAuditLog({
+      action: "DOMAIN_DELETED",
+      entity: "domain",
+      target: deleted.name,
+    });
     return NextResponse.json({ deleted: true });
   } catch {
     const store = getStore();

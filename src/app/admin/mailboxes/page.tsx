@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import {
   Search,
   Plus,
@@ -304,10 +305,24 @@ export default function MailboxesPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Excluir esta caixa de entrada?")) return;
-    await fetch(`/api/admin/mailboxes?id=${id}`, { method: "DELETE" });
-    setMailboxes((prev) => prev.filter((m) => m.id !== id));
+  const [deleteTarget, setDeleteTarget] = useState<MailboxItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleDelete = (id: string) => {
+    const found = mailboxes.find((m) => m.id === id) || null;
+    setDeleteTarget(found);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await fetch(`/api/admin/mailboxes?id=${deleteTarget.id}`, { method: "DELETE" });
+      setMailboxes((prev) => prev.filter((m) => m.id !== deleteTarget.id));
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const initials = (name: string) =>
@@ -894,6 +909,17 @@ export default function MailboxesPage() {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Excluir Caixa de Entrada"
+        description="Esta conta de e-mail será removida do painel AurionMail e não poderá mais fazer login ou gerar links SSO."
+        targetLabel={deleteTarget?.email}
+        confirmText="Sim, excluir caixa"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </AppShell>
   );
 }

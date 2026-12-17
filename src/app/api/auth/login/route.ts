@@ -7,6 +7,7 @@ import {
 } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getStore } from "@/lib/store";
+import { recordAuditLog } from "@/lib/audit";
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
@@ -74,6 +75,14 @@ export async function POST(req: NextRequest) {
   if (!user) {
     return NextResponse.json({ error: "Credenciais inválidas." }, { status: 401 });
   }
+
+  await recordAuditLog({
+    actor: user.email,
+    action: "USER_LOGIN",
+    entity: "auth",
+    target: user.email,
+    details: { role: user.role },
+  });
 
   const token = signSession(user);
   const res = NextResponse.json({

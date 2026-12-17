@@ -3,6 +3,7 @@ import { getStore } from "@/lib/store";
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
 import { syncMailboxToStalwart, updateMailboxInStalwart } from "@/lib/stalwart";
+import { recordAuditLog } from "@/lib/audit";
 
 export async function GET() {
   try {
@@ -72,6 +73,18 @@ export async function POST(req: NextRequest) {
         domainId: dom.id,
       },
     });
+    await recordAuditLog({
+      action: "MAILBOX_CREATED",
+      entity: "mailbox",
+      target: cleanEmail,
+      details: {
+        displayName: created.displayName,
+        type: created.type,
+        role: created.role,
+        quotaMb: parsedQuota,
+        stalwartSynced: stalwart.synced,
+      },
+    });
     return NextResponse.json(
       {
         mailbox: {
@@ -104,6 +117,18 @@ export async function POST(req: NextRequest) {
       createdAt: new Date().toISOString(),
     };
     store.mailboxes.unshift(newMailbox);
+    await recordAuditLog({
+      action: "MAILBOX_CREATED",
+      entity: "mailbox",
+      target: cleanEmail,
+      details: {
+        displayName: newMailbox.displayName,
+        type: newMailbox.type,
+        role: newMailbox.role,
+        quotaMb: parsedQuota,
+        stalwartSynced: stalwart.synced,
+      },
+    });
     return NextResponse.json({ mailbox: newMailbox, stalwartSynced: stalwart.synced }, { status: 201 });
   }
 }
@@ -156,6 +181,20 @@ export async function PATCH(req: NextRequest) {
       },
     });
 
+    await recordAuditLog({
+      action: cleanPass ? "MAILBOX_PASSWORD_RESET" : "MAILBOX_UPDATED",
+      entity: "mailbox",
+      target: existing.email,
+      details: {
+        displayName: updated.displayName,
+        role: updated.role,
+        status: updated.status,
+        quotaMb: updated.quotaMb,
+        passwordChanged: Boolean(cleanPass),
+        stalwartSynced: stalwart.synced,
+      },
+    });
+
     return NextResponse.json({
       mailbox: {
         ...updated,
@@ -177,6 +216,12 @@ export async function PATCH(req: NextRequest) {
     }
     if (status === "SUSPENDED" || status === "ACTIVE") mbx.status = status;
     if (quotaMb) mbx.quotaMb = Number(quotaMb);
+    await recordAuditLog({
+      action: newPassword ? "MAILBOX_PASSWORD_RESET" : "MAILBOX_UPDATED",
+      entity: "mailbox",
+      target: mbx.email,
+      details: { displayName: mbx.displayName, role: mbx.role, status: mbx.status, quotaMb: mbx.quotaMb },
+    });
     return NextResponse.json({ mailbox: mbx, stalwartSynced: false });
   }
 }
@@ -186,7 +231,13 @@ export async function DELETE(req: NextRequest) {
   const id = searchParams.get("id") || "";
 
   try {
-    await prisma.mailbox.delete({ where: { id } });
+    const deleted = await prisma.mailbox.delete({ where: { id } });
+    await recordAuditLog({
+      action: "MAILBOX_DELETED",
+      entity: "mailbox",
+      target: deleted.email,
+      details: { id },
+    });
     return NextResponse.json({ deleted: true });
   } catch {
     const store = getStore();
@@ -194,7 +245,13 @@ export async function DELETE(req: NextRequest) {
     if (idx === -1) {
       return NextResponse.json({ error: "Caixa não encontrada" }, { status: 404 });
     }
-    store.mailboxes.splice(idx, 1);
+    const [removed] = store.mailboxes.splice(idx, 1);
+    await recordAuditLog({
+      action: "MAILBOX_DELETED",
+      entity: "mailbox",
+      target: removed?.email || id,
+      details: { id },
+    });
     return NextResponse.json({ deleted: true });
   }
 }

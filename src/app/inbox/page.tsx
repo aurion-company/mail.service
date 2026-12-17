@@ -55,6 +55,22 @@ interface MailboxItem {
   displayName: string;
 }
 
+interface LabelItem {
+  id: string;
+  mailboxEmail: string;
+  name: string;
+  color: string;
+}
+
+const LABEL_COLORS = [
+  { hex: "#2563EB", name: "Azul" },
+  { hex: "#10B981", name: "Esmeralda" },
+  { hex: "#F59E0B", name: "Âmbar" },
+  { hex: "#EF4444", name: "Vermelho" },
+  { hex: "#8B5CF6", name: "Roxo" },
+  { hex: "#06B6D4", name: "Ciano" },
+];
+
 const FOLDERS = [
   { id: "inbox", label: "Entrada", icon: Inbox },
   { id: "starred", label: "Com Estrela", icon: Star },
@@ -68,16 +84,24 @@ const FOLDERS = [
 
 export default function InboxPage() {
   const [mailboxes, setMailboxes] = useState<MailboxItem[]>([]);
-  const [activeMailbox, setActiveMailbox] = useState<string>("contato@moovatickets.com.br");
+  const [activeMailbox, setActiveMailbox] = useState<string>("");
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [activeFolder, setActiveFolder] = useState<string>("inbox");
+  const [activeLabel, setActiveLabel] = useState<string | null>(null);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [selectedBulk, setSelectedBulk] = useState<string[]>([]);
-  const [labels, setLabels] = useState<string[]>(["Produtores", "Financeiro", "Suporte", "Prioridade"]);
+  const [labels, setLabels] = useState<LabelItem[]>([]);
   const [loading, setLoading] = useState(false);
+
+  // Modal personalizado de Nova Pasta / Etiqueta
+  const [labelModalOpen, setLabelModalOpen] = useState(false);
+  const [newLabelName, setNewLabelName] = useState("");
+  const [newLabelColor, setNewLabelColor] = useState("#2563EB");
+  const [savingLabel, setSavingLabel] = useState(false);
+  const [labelError, setLabelError] = useState<string | null>(null);
 
   // Compose modal
   const [composeOpen, setComposeOpen] = useState(false);
@@ -100,6 +124,11 @@ export default function InboxPage() {
       if (user?.role === "SUPER_ADMIN") {
         setIsAdmin(true);
         setMailboxes(allMailboxes);
+        if (allMailboxes.length > 0) {
+          setActiveMailbox(allMailboxes[0].email);
+        } else if (user?.email) {
+          setActiveMailbox(user.email);
+        }
       } else if (user?.allowedMailboxes?.length) {
         setIsAdmin(false);
         const allowed = allMailboxes.filter((m) =>
@@ -115,7 +144,70 @@ export default function InboxPage() {
     });
   }, []);
 
+  const loadLabels = async (mailboxEmail: string) => {
+    if (!mailboxEmail) return;
+    try {
+      const res = await fetch(`/api/v1/labels?mailbox=${encodeURIComponent(mailboxEmail)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setLabels(data.labels || []);
+      }
+    } catch {
+      // ignora erro de rede temporário
+    }
+  };
+
+  useEffect(() => {
+    if (activeMailbox) {
+      loadLabels(activeMailbox);
+    }
+  }, [activeMailbox]);
+
+  const handleCreateLabel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newLabelName.trim();
+    if (!trimmed) {
+      setLabelError("Digite um nome para a pasta/etiqueta.");
+      return;
+    }
+    setSavingLabel(true);
+    setLabelError(null);
+    try {
+      const res = await fetch("/api/v1/labels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mailbox: activeMailbox,
+          name: trimmed,
+          color: newLabelColor,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setLabelError(data.error || "Não foi possível criar a pasta/etiqueta.");
+        return;
+      }
+      if (data.label) {
+        setLabels((prev) => [...prev, data.label]);
+      }
+      setNewLabelName("");
+      setNewLabelColor("#2563EB");
+      setLabelModalOpen(false);
+    } finally {
+      setSavingLabel(false);
+    }
+  };
+
+  const handleDeleteLabel = async (id: string, name: string) => {
+    await fetch(`/api/v1/labels?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    setLabels((prev) => prev.filter((l) => l.id !== id));
+    if (activeLabel === name) {
+      setActiveLabel(null);
+    }
+  };
+
   const loadMessages = async () => {
+    if (!activeMailbox) return;
     setLoading(true);
     try {
       const params = new URLSearchParams({
@@ -123,6 +215,7 @@ export default function InboxPage() {
         folder: activeFolder,
         q: search,
       });
+      if (activeLabel) params.set("label", activeLabel);
       const res = await fetch(`/api/v1/messages?${params.toString()}`);
       const data = await res.json();
       const list: MessageItem[] = data.messages || [];
@@ -140,7 +233,7 @@ export default function InboxPage() {
   useEffect(() => {
     loadMessages();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeMailbox, activeFolder, search]);
+  }, [activeMailbox, activeFolder, activeLabel, search]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -279,7 +372,7 @@ export default function InboxPage() {
             <div className="space-y-0.5">
               {FOLDERS.map((f) => {
                 const Icon = f.icon;
-                const active = activeFolder === f.id;
+                const active = !activeLabel && activeFolder === f.id;
                 const count =
                   f.id === "inbox"
                     ? messages.filter((m) => m.folder === "inbox" && m.unread).length
@@ -287,7 +380,10 @@ export default function InboxPage() {
                 return (
                   <button
                     key={f.id}
-                    onClick={() => setActiveFolder(f.id)}
+                    onClick={() => {
+                      setActiveLabel(null);
+                      setActiveFolder(f.id);
+                    }}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
                       active
                         ? "bg-[#EFF6FF] text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-400"
@@ -314,25 +410,50 @@ export default function InboxPage() {
                   Pastas / Labels
                 </span>
                 <button
+                  type="button"
                   onClick={() => {
-                    const name = prompt("Nome da nova etiqueta:");
-                    if (name?.trim()) setLabels((prev) => [...prev, name.trim()]);
+                    setNewLabelName("");
+                    setNewLabelColor("#2563EB");
+                    setLabelError(null);
+                    setLabelModalOpen(true);
                   }}
-                  className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-[#64748B] cursor-pointer"
+                  title="Criar nova pasta / etiqueta"
+                  className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-[#64748B] hover:text-[#2563EB] transition-colors cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>
               </div>
               <div className="space-y-0.5">
-                {labels.map((label) => (
-                  <div
-                    key={label}
-                    className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium text-[#475569] dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 cursor-pointer"
-                  >
-                    <Tag className="w-3.5 h-3.5 text-[#2563EB]" />
-                    {label}
-                  </div>
-                ))}
+                {labels.map((label) => {
+                  const isActiveLabel = activeLabel === label.name;
+                  return (
+                    <div
+                      key={label.id}
+                      onClick={() => setActiveLabel(isActiveLabel ? null : label.name)}
+                      className={`group flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                        isActiveLabel
+                          ? "bg-[#EFF6FF] text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300"
+                          : "text-[#475569] dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Tag className="w-3.5 h-3.5 shrink-0" style={{ color: label.color }} />
+                        <span className="truncate">{label.name}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteLabel(label.id, label.name);
+                        }}
+                        title={`Remover ${label.name}`}
+                        className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-slate-400 hover:text-red-500 transition-opacity cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -709,6 +830,118 @@ export default function InboxPage() {
               </div>
             </form>
           )}
+        </div>
+      )}
+
+      {/* Modal Personalizado: Nova Pasta / Etiqueta */}
+      {labelModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLabelModalOpen(false)}
+        >
+          <form
+            onSubmit={handleCreateLabel}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#111114] border border-[#E2E8F0] dark:border-[#232327] shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-[#E2E8F0] dark:border-white/[0.08] flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="w-8 h-8 rounded-xl flex items-center justify-center"
+                  style={{ backgroundColor: `${newLabelColor}22`, color: newLabelColor }}
+                >
+                  <Tag className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-[#0F172A] dark:text-white">
+                    Nova Pasta / Etiqueta
+                  </h3>
+                  <p className="text-[11px] text-[#64748B] dark:text-zinc-400">
+                    Salva no banco de dados para {activeMailbox || "esta caixa"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLabelModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {labelError && (
+                <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-500 dark:text-red-300 text-xs font-medium">
+                  {labelError}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#334155] dark:text-zinc-300">
+                  Nome da Pasta ou Etiqueta
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  maxLength={36}
+                  value={newLabelName}
+                  onChange={(e) => setNewLabelName(e.target.value)}
+                  placeholder="Ex: VIP, Contratos, Notas Fiscais..."
+                  className="w-full px-3.5 py-2.5 rounded-xl text-sm border border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-white/[0.04] text-[#0F172A] dark:text-white outline-none focus:border-[#2563EB]"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-[#334155] dark:text-zinc-300">
+                  Cor da Etiqueta
+                </label>
+                <div className="flex items-center gap-2.5">
+                  {LABEL_COLORS.map((c) => {
+                    const selected = newLabelColor === c.hex;
+                    return (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        title={c.name}
+                        onClick={() => setNewLabelColor(c.hex)}
+                        className={`w-7 h-7 rounded-full transition-transform cursor-pointer ${
+                          selected ? "scale-110 ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#111114] ring-white" : "opacity-75 hover:opacity-100"
+                        }`}
+                        style={{ backgroundColor: c.hex }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Preview */}
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-[#E2E8F0] dark:border-white/[0.06] flex items-center justify-between">
+                <span className="text-[11px] text-[#64748B] dark:text-zinc-400">Prévia na barra lateral:</span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-white/[0.06] text-[#0F172A] dark:text-white border border-slate-200 dark:border-white/10">
+                  <Tag className="w-3.5 h-3.5" style={{ color: newLabelColor }} />
+                  {newLabelName.trim() || "Nova Etiqueta"}
+                </span>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-[#E2E8F0] dark:border-white/[0.08] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setLabelModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-[#64748B] dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingLabel || !newLabelName.trim()}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-sm transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {savingLabel ? "Salvando..." : "Criar Etiqueta"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </AppShell>

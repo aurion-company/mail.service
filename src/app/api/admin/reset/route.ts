@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { clearMemoryStore } from "@/lib/store";
+import { recordAuditLog } from "@/lib/audit";
 
 const CONFIRM_PHRASE = "ZERAR AURIONMAIL";
 
@@ -79,6 +80,14 @@ export async function POST(req: NextRequest) {
   }
 
   clearMemoryStore();
+
+  await recordAuditLog({
+    actor: session.email,
+    action: "DATABASE_CLEANUP",
+    entity: "system",
+    target: targets.join(", "),
+    details: { targets, summary: deletedSummary },
+  });
 
   return NextResponse.json({
     cleared: true,

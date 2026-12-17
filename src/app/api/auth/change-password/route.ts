@@ -7,6 +7,7 @@ import {
 } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { updateMailboxInStalwart } from "@/lib/stalwart";
+import { recordAuditLog } from "@/lib/audit";
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession();
@@ -45,6 +46,14 @@ export async function POST(req: NextRequest) {
   await updateMailboxInStalwart({
     email: session.email,
     password: newPassword,
+  });
+
+  await recordAuditLog({
+    actor: session.email,
+    action: "PASSWORD_CHANGED",
+    entity: "auth",
+    target: session.email,
+    details: { firstLoginReset: Boolean(session.mustChangePassword) },
   });
 
   const updatedUser = { ...session, mustChangePassword: false };
