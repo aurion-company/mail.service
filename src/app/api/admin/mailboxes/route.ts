@@ -62,7 +62,9 @@ export async function POST(req: NextRequest) {
         email: cleanEmail,
         displayName: displayName || cleanEmail.split("@")[0],
         type: type === "SHARED" ? "SHARED" : "PERSONAL",
-        role: ["OWNER", "TEAM_INBOX", "SYSTEM"].includes(role) ? role : "OWNER",
+        role: ["SYSTEM", "USER", "PAYING_CLIENT", "AURION", "OWNER", "TEAM_INBOX"].includes(role)
+          ? role
+          : "USER",
         status: "ACTIVE",
         quotaMb: parsedQuota,
         passwordHash: rawPass ? hashPassword(rawPass) : null,
@@ -91,10 +93,9 @@ export async function POST(req: NextRequest) {
       email: cleanEmail,
       displayName: displayName || cleanEmail.split("@")[0],
       type: (type === "SHARED" ? "SHARED" : "PERSONAL") as "PERSONAL" | "SHARED",
-      role: (["OWNER", "TEAM_INBOX", "SYSTEM"].includes(role) ? role : "OWNER") as
-        | "OWNER"
-        | "TEAM_INBOX"
-        | "SYSTEM",
+      role: (["SYSTEM", "USER", "PAYING_CLIENT", "AURION", "OWNER", "TEAM_INBOX"].includes(role)
+        ? role
+        : "USER") as "SYSTEM" | "USER" | "PAYING_CLIENT" | "AURION",
       status: "ACTIVE" as const,
       quotaMb: parsedQuota,
       usedMb: 0,
@@ -139,7 +140,9 @@ export async function PATCH(req: NextRequest) {
       data: {
         displayName: displayName || existing.displayName,
         type: type === "SHARED" ? "SHARED" : type === "PERSONAL" ? "PERSONAL" : existing.type,
-        role: ["OWNER", "TEAM_INBOX", "SYSTEM"].includes(role) ? role : existing.role,
+        role: ["SYSTEM", "USER", "PAYING_CLIENT", "AURION", "OWNER", "TEAM_INBOX"].includes(role)
+          ? role
+          : existing.role,
         status: status === "SUSPENDED" ? "SUSPENDED" : status === "ACTIVE" ? "ACTIVE" : existing.status,
         quotaMb: parsedQuota,
         ...(cleanPass
@@ -169,7 +172,9 @@ export async function PATCH(req: NextRequest) {
     }
     if (displayName) mbx.displayName = displayName;
     if (type === "SHARED" || type === "PERSONAL") mbx.type = type;
-    if (["OWNER", "TEAM_INBOX", "SYSTEM"].includes(role)) mbx.role = role;
+    if (["SYSTEM", "USER", "PAYING_CLIENT", "AURION", "OWNER", "TEAM_INBOX"].includes(role)) {
+      mbx.role = role;
+    }
     if (status === "SUSPENDED" || status === "ACTIVE") mbx.status = status;
     if (quotaMb) mbx.quotaMb = Number(quotaMb);
     return NextResponse.json({ mailbox: mbx, stalwartSynced: false });

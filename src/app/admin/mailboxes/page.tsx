@@ -25,7 +25,7 @@ interface MailboxItem {
   email: string;
   displayName: string;
   type: "PERSONAL" | "SHARED";
-  role: "OWNER" | "TEAM_INBOX" | "SYSTEM";
+  role: "SYSTEM" | "USER" | "PAYING_CLIENT" | "AURION" | string;
   status: "ACTIVE" | "SUSPENDED";
   quotaMb: number;
   usedMb: number;
@@ -58,10 +58,20 @@ function generateSecurePassword(length = 14): string {
   return result;
 }
 
-function formatRolePt(role: MailboxItem["role"]): string {
-  if (role === "OWNER") return "Proprietário";
-  if (role === "TEAM_INBOX") return "Caixa de Equipe";
-  return "Sistema";
+function formatRolePt(role: string): string {
+  switch (role) {
+    case "SYSTEM":
+      return "Do Sistema";
+    case "PAYING_CLIENT":
+      return "Cliente Pagante";
+    case "AURION":
+      return "Aurion";
+    case "USER":
+    case "OWNER":
+    case "TEAM_INBOX":
+    default:
+      return "Usuário";
+  }
 }
 
 function formatQuotaGb(mb: number): string {
@@ -80,7 +90,7 @@ export default function MailboxesPage() {
   const [selectedDomain, setSelectedDomain] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [type, setType] = useState<"PERSONAL" | "SHARED">("PERSONAL");
-  const [role, setRole] = useState<"OWNER" | "TEAM_INBOX" | "SYSTEM">("OWNER");
+  const [role, setRole] = useState<string>("USER");
   const [quotaMb, setQuotaMb] = useState<number>(5120);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -93,7 +103,7 @@ export default function MailboxesPage() {
   const [editTarget, setEditTarget] = useState<MailboxItem | null>(null);
   const [editName, setEditName] = useState("");
   const [editType, setEditType] = useState<"PERSONAL" | "SHARED">("PERSONAL");
-  const [editRole, setEditRole] = useState<"OWNER" | "TEAM_INBOX" | "SYSTEM">("OWNER");
+  const [editRole, setEditRole] = useState<string>("USER");
   const [editStatus, setEditStatus] = useState<"ACTIVE" | "SUSPENDED">("ACTIVE");
   const [editQuotaMb, setEditQuotaMb] = useState<number>(5120);
   const [resetPass, setResetPass] = useState("");
@@ -539,6 +549,8 @@ export default function MailboxesPage() {
                 <input
                   type="text"
                   required
+                  autoComplete="off"
+                  name="mailbox-display-name"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="ex: Comercial Gestão 360"
@@ -566,14 +578,13 @@ export default function MailboxesPage() {
                   </label>
                   <select
                     value={role}
-                    onChange={(e) =>
-                      setRole(e.target.value as "OWNER" | "TEAM_INBOX" | "SYSTEM")
-                    }
+                    onChange={(e) => setRole(e.target.value)}
                     className="w-full px-2.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-xs outline-none"
                   >
-                    <option value="OWNER">Proprietário</option>
-                    <option value="TEAM_INBOX">Caixa de Equipe</option>
-                    <option value="SYSTEM">Sistema</option>
+                    <option value="USER">Usuário</option>
+                    <option value="PAYING_CLIENT">Cliente Pagante</option>
+                    <option value="AURION">Aurion</option>
+                    <option value="SYSTEM">Do Sistema</option>
                   </select>
                 </div>
                 <div>
@@ -731,14 +742,13 @@ export default function MailboxesPage() {
                   </label>
                   <select
                     value={editRole}
-                    onChange={(e) =>
-                      setEditRole(e.target.value as "OWNER" | "TEAM_INBOX" | "SYSTEM")
-                    }
+                    onChange={(e) => setEditRole(e.target.value)}
                     className="w-full px-3 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-xs outline-none"
                   >
-                    <option value="OWNER">Proprietário</option>
-                    <option value="TEAM_INBOX">Caixa de Equipe</option>
-                    <option value="SYSTEM">Sistema</option>
+                    <option value="USER">Usuário</option>
+                    <option value="PAYING_CLIENT">Cliente Pagante</option>
+                    <option value="AURION">Aurion</option>
+                    <option value="SYSTEM">Do Sistema</option>
                   </select>
                 </div>
                 <div>

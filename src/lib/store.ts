@@ -22,7 +22,7 @@ export interface MailboxRecord {
   email: string;
   displayName: string;
   type: "PERSONAL" | "SHARED";
-  role: "OWNER" | "TEAM_INBOX" | "SYSTEM";
+  role: "SYSTEM" | "USER" | "PAYING_CLIENT" | "AURION" | "OWNER" | "TEAM_INBOX";
   status: "ACTIVE" | "SUSPENDED";
   quotaMb: number;
   usedMb: number;
