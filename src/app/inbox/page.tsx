@@ -108,11 +108,23 @@ export default function InboxPage() {
   const [composeMinimized, setComposeMinimized] = useState(false);
   const [composeTo, setComposeTo] = useState("");
   const [composeCc, setComposeCc] = useState("");
+  const [composeBcc, setComposeBcc] = useState("");
+  const [showCc, setShowCc] = useState(false);
+  const [showBcc, setShowBcc] = useState(false);
   const [composeSubject, setComposeSubject] = useState("");
   const [composeBody, setComposeBody] = useState("");
+  const [composeAttachments, setComposeAttachments] = useState<
+    { filename: string; content: string; contentType: string; sizeLabel: string }[]
+  >([]);
+  const [linkPopoverOpen, setLinkPopoverOpen] = useState(false);
+  const [linkUrl, setLinkUrl] = useState("");
+  const [linkText, setLinkText] = useState("");
+  const [composeError, setComposeError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
   const searchRef = useRef<HTMLInputElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+  const attachInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     Promise.all([
@@ -265,29 +277,109 @@ export default function InboxPage() {
     }
   };
 
+  const applyFormat = (cmd: string, value?: string) => {
+    editorRef.current?.focus();
+    document.execCommand(cmd, false, value);
+    if (editorRef.current) {
+      setComposeBody(editorRef.current.innerHTML);
+    }
+  };
+
+  const handleInsertLink = () => {
+    const cleanUrl = linkUrl.trim();
+    if (!cleanUrl) return;
+    const href = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
+    const label = linkText.trim() || href;
+    editorRef.current?.focus();
+    document.execCommand(
+      "insertHTML",
+      false,
+      `<a href="${href}" target="_blank" style="color:#2563EB;text-decoration:underline;">${label}</a>`
+    );
+    if (editorRef.current) {
+      setComposeBody(editorRef.current.innerHTML);
+    }
+    setLinkUrl("");
+    setLinkText("");
+    setLinkPopoverOpen(false);
+  };
+
+  const handleAttachFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setComposeError(null);
+
+    files.forEach((file) => {
+      if (file.size > 10 * 1024 * 1024) {
+        setComposeError(`O arquivo "${file.name}" excede o limite de 10 MB.`);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || "");
+        const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+        const sizeLabel =
+          file.size >= 1024 * 1024
+            ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+            : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+        setComposeAttachments((prev) => [
+          ...prev,
+          {
+            filename: file.name,
+            content: base64,
+            contentType: file.type || "application/octet-stream",
+            sizeLabel,
+          },
+        ]);
+      };
+      reader.readAsDataURL(file);
+    });
+    e.target.value = "";
+  };
+
   const handleSendCompose = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!composeTo || !composeSubject) return;
+    if (!composeTo.trim() || !composeSubject.trim()) return;
     setSending(true);
+    setComposeError(null);
+    const htmlContent = editorRef.current?.innerHTML || composeBody;
+    const textContent = editorRef.current?.innerText || composeBody.replace(/<[^>]+>/g, "");
     try {
-      await fetch("/api/v1/send", {
+      const res = await fetch("/api/v1/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           internalWebmail: true,
           from: activeMailbox,
-          to: composeTo,
-          cc: composeCc ? composeCc.split(",").map((s) => s.trim()) : undefined,
+          to: composeTo.split(",").map((s) => s.trim()).filter(Boolean),
+          cc: composeCc ? composeCc.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
+          bcc: composeBcc ? composeBcc.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
           subject: composeSubject,
-          html: `<div style="font-family:Inter,sans-serif;line-height:1.6;">${composeBody.replace(/\n/g, "<br/>")}</div>`,
-          text: composeBody,
+          html: `<div style="font-family:Inter,Arial,sans-serif;line-height:1.6;">${htmlContent}</div>`,
+          text: textContent,
+          attachments: composeAttachments.map((a) => ({
+            filename: a.filename,
+            content: a.content,
+            encoding: "base64" as const,
+            contentType: a.contentType,
+          })),
         }),
       });
+      const data = await res.json();
+      if (!res.ok) {
+        setComposeError(data.error || "Não foi possível enviar o e-mail.");
+        return;
+      }
       setComposeOpen(false);
       setComposeTo("");
       setComposeCc("");
+      setComposeBcc("");
+      setShowCc(false);
+      setShowBcc(false);
       setComposeSubject("");
       setComposeBody("");
+      setComposeAttachments([]);
+      if (editorRef.current) editorRef.current.innerHTML = "";
       if (activeFolder === "sent") loadMessages();
     } finally {
       setSending(false);
@@ -297,9 +389,14 @@ export default function InboxPage() {
   const openReply = (msg: MessageItem) => {
     setComposeTo(msg.fromEmail);
     setComposeSubject(msg.subject.startsWith("Re:") ? msg.subject : `Re: ${msg.subject}`);
-    setComposeBody(`\n\n--- Em ${msg.timeLabel}, ${msg.fromName} escreveu: ---\n${msg.preview}`);
+    const quoted = `<br/><br/><div style="color:#64748B;border-left:2px solid #cbd5e1;padding-left:10px;">Em ${msg.timeLabel}, ${msg.fromName} escreveu:<br/>${msg.preview}</div>`;
+    setComposeBody(quoted);
+    setComposeError(null);
     setComposeOpen(true);
     setComposeMinimized(false);
+    setTimeout(() => {
+      if (editorRef.current) editorRef.current.innerHTML = quoted;
+    }, 30);
   };
 
   const initials = (name: string) =>
@@ -621,8 +718,14 @@ export default function InboxPage() {
                     onClick={() => {
                       setComposeTo("");
                       setComposeSubject(`Fwd: ${selectedMessage.subject}`);
-                      setComposeBody(selectedMessage.preview);
+                      const fwd = `<br/><br/><div style="color:#64748B;border-left:2px solid #cbd5e1;padding-left:10px;">--- Mensagem encaminhada de ${selectedMessage.fromEmail} ---<br/>${selectedMessage.preview}</div>`;
+                      setComposeBody(fwd);
+                      setComposeError(null);
                       setComposeOpen(true);
+                      setComposeMinimized(false);
+                      setTimeout(() => {
+                        if (editorRef.current) editorRef.current.innerHTML = fwd;
+                      }, 30);
                     }}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#475569] hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
                   >
@@ -732,22 +835,30 @@ export default function InboxPage() {
       {/* Compositor Flutuante (Bottom-Right Modal) */}
       {composeOpen && (
         <div
-          className={`fixed bottom-0 right-6 z-50 w-[520px] max-w-[calc(100vw-2rem)] bg-white dark:bg-[#0F172A] rounded-t-2xl shadow-2xl border border-[#E2E8F0] dark:border-slate-700 overflow-hidden transition-all ${
-            composeMinimized ? "h-11" : "h-[460px] flex flex-col"
+          className={`fixed bottom-0 right-6 z-50 w-[580px] max-w-[calc(100vw-2rem)] bg-white dark:bg-[#111114] rounded-t-2xl shadow-2xl border border-[#E2E8F0] dark:border-[#232327] overflow-hidden transition-all ${
+            composeMinimized ? "h-12" : "h-[540px] flex flex-col"
           }`}
         >
-          <div className="h-11 px-4 bg-[#1E293B] text-white flex items-center justify-between shrink-0">
-            <span className="text-xs font-semibold">Nova Mensagem</span>
-            <div className="flex items-center gap-1.5">
+          {/* Cabeçalho */}
+          <div className="h-12 px-5 bg-[#111827] dark:bg-[#18181C] border-b border-white/[0.06] text-white flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2">
+              <Send className="w-3.5 h-3.5 text-[#38BDF8]" />
+              <span className="text-xs font-bold tracking-wide">Nova Mensagem</span>
+            </div>
+            <div className="flex items-center gap-1">
               <button
+                type="button"
                 onClick={() => setComposeMinimized(!composeMinimized)}
-                className="p-1 hover:bg-slate-700 rounded cursor-pointer"
+                title={composeMinimized ? "Expandir" : "Minimizar"}
+                className="p-1.5 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
               >
                 <Minimize2 className="w-3.5 h-3.5" />
               </button>
               <button
+                type="button"
                 onClick={() => setComposeOpen(false)}
-                className="p-1 hover:bg-slate-700 rounded cursor-pointer"
+                title="Fechar"
+                className="p-1.5 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -755,74 +866,270 @@ export default function InboxPage() {
           </div>
 
           {!composeMinimized && (
-            <form onSubmit={handleSendCompose} className="flex-1 flex flex-col">
-              <div className="px-4 py-2 border-b border-[#E2E8F0] dark:border-slate-800 flex items-center gap-2 text-xs">
-                <span className="text-[#64748B] w-10">De:</span>
-                <span className="font-medium text-[#0F172A] dark:text-slate-100">{activeMailbox}</span>
+            <form onSubmit={handleSendCompose} className="flex-1 flex flex-col min-h-0">
+              {composeError && (
+                <div className="mx-4 mt-3 px-3 py-2 rounded-xl bg-red-500/15 border border-red-500/30 text-red-600 dark:text-red-300 text-xs font-medium flex items-center justify-between">
+                  <span>{composeError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setComposeError(null)}
+                    className="p-0.5 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+
+              {/* Campos separados com espaçamento limpo */}
+              <div className="px-4 pt-3 pb-2 space-y-2 border-b border-[#E2E8F0] dark:border-white/[0.08] bg-slate-50/50 dark:bg-white/[0.015]">
+                {/* De */}
+                <div className="flex items-center gap-3 text-xs px-1">
+                  <span className="text-[#64748B] dark:text-zinc-400 font-semibold w-16 shrink-0">
+                    De
+                  </span>
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-200/70 dark:bg-white/[0.07] font-medium text-[#0F172A] dark:text-zinc-100 text-xs">
+                    {activeMailbox}
+                  </span>
+                </div>
+
+                {/* Para */}
+                <div className="flex items-center gap-3 text-xs">
+                  <label className="text-[#64748B] dark:text-zinc-400 font-semibold w-16 shrink-0 pl-1">
+                    Para
+                  </label>
+                  <div className="flex-1 flex items-center gap-2 rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-white/[0.04] px-3 py-1.5 focus-within:border-[#2563EB] transition-colors">
+                    <input
+                      type="text"
+                      required
+                      value={composeTo}
+                      onChange={(e) => setComposeTo(e.target.value)}
+                      placeholder="destinatario@empresa.com.br"
+                      className="flex-1 bg-transparent outline-none text-[#0F172A] dark:text-white text-xs"
+                    />
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setShowCc((v) => !v)}
+                        className={`px-1.5 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+                          showCc
+                            ? "bg-blue-500/15 text-[#2563EB]"
+                            : "text-[#64748B] hover:text-[#0F172A] dark:hover:text-white"
+                        }`}
+                      >
+                        Cc
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowBcc((v) => !v)}
+                        className={`px-1.5 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+                          showBcc
+                            ? "bg-blue-500/15 text-[#2563EB]"
+                            : "text-[#64748B] hover:text-[#0F172A] dark:hover:text-white"
+                        }`}
+                      >
+                        Cco
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Cc separado */}
+                {showCc && (
+                  <div className="flex items-center gap-3 text-xs">
+                    <label className="text-[#64748B] dark:text-zinc-400 font-semibold w-16 shrink-0 pl-1">
+                      Cc
+                    </label>
+                    <input
+                      type="text"
+                      value={composeCc}
+                      onChange={(e) => setComposeCc(e.target.value)}
+                      placeholder="copia1@empresa.com, copia2@empresa.com"
+                      className="flex-1 rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-white/[0.04] px-3 py-1.5 outline-none focus:border-[#2563EB] text-[#0F172A] dark:text-white text-xs"
+                    />
+                  </div>
+                )}
+
+                {/* Cco separado */}
+                {showBcc && (
+                  <div className="flex items-center gap-3 text-xs">
+                    <label className="text-[#64748B] dark:text-zinc-400 font-semibold w-16 shrink-0 pl-1">
+                      Cco
+                    </label>
+                    <input
+                      type="text"
+                      value={composeBcc}
+                      onChange={(e) => setComposeBcc(e.target.value)}
+                      placeholder="copia.oculta@empresa.com"
+                      className="flex-1 rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-white/[0.04] px-3 py-1.5 outline-none focus:border-[#2563EB] text-[#0F172A] dark:text-white text-xs"
+                    />
+                  </div>
+                )}
+
+                {/* Assunto separado */}
+                <div className="flex items-center gap-3 text-xs">
+                  <label className="text-[#64748B] dark:text-zinc-400 font-semibold w-16 shrink-0 pl-1">
+                    Assunto
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={composeSubject}
+                    onChange={(e) => setComposeSubject(e.target.value)}
+                    placeholder="Digite o assunto da mensagem..."
+                    className="flex-1 rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-white/[0.04] px-3 py-1.5 outline-none focus:border-[#2563EB] font-medium text-[#0F172A] dark:text-white text-xs"
+                  />
+                </div>
               </div>
-              <div className="px-4 py-2 border-b border-[#E2E8F0] dark:border-slate-800 flex items-center gap-2 text-xs">
-                <span className="text-[#64748B] w-10">Para:</span>
-                <input
-                  type="email"
-                  required
-                  value={composeTo}
-                  onChange={(e) => setComposeTo(e.target.value)}
-                  placeholder="destinatario@empresa.com.br"
-                  className="flex-1 bg-transparent outline-none text-[#0F172A] dark:text-white"
-                />
-                <input
-                  type="text"
-                  value={composeCc}
-                  onChange={(e) => setComposeCc(e.target.value)}
-                  placeholder="Cc"
-                  className="w-24 bg-transparent outline-none text-[#64748B] text-right"
-                />
-              </div>
-              <div className="px-4 py-2 border-b border-[#E2E8F0] dark:border-slate-800 flex items-center gap-2 text-xs">
-                <span className="text-[#64748B] w-10">Assunto:</span>
-                <input
-                  type="text"
-                  required
-                  value={composeSubject}
-                  onChange={(e) => setComposeSubject(e.target.value)}
-                  placeholder="Assunto do e-mail"
-                  className="flex-1 bg-transparent outline-none font-medium text-[#0F172A] dark:text-white"
+
+              {/* Editor Rich Text (Negrito, Itálico, Sublinhado, Lista, Links funcionais) */}
+              <div className="relative flex-1 overflow-y-auto">
+                {!composeBody && (
+                  <span className="pointer-events-none absolute top-3.5 left-4 text-sm text-[#94A3B8] dark:text-zinc-500">
+                    Escreva sua mensagem...
+                  </span>
+                )}
+                <div
+                  ref={editorRef}
+                  contentEditable
+                  suppressContentEditableWarning
+                  onInput={(e) => setComposeBody(e.currentTarget.innerHTML)}
+                  className="min-h-full p-4 text-sm outline-none text-[#0F172A] dark:text-zinc-100 leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_a]:text-[#2563EB] [&_a]:underline"
                 />
               </div>
 
-              <textarea
-                value={composeBody}
-                onChange={(e) => setComposeBody(e.target.value)}
-                placeholder="Escreva sua mensagem..."
-                className="flex-1 p-4 text-sm bg-transparent outline-none resize-none text-[#0F172A] dark:text-slate-100"
-              />
+              {/* Chips de Anexos */}
+              {composeAttachments.length > 0 && (
+                <div className="px-4 py-2 border-t border-[#E2E8F0] dark:border-white/[0.06] flex flex-wrap gap-1.5 bg-slate-50/70 dark:bg-white/[0.02]">
+                  {composeAttachments.map((att, idx) => (
+                    <span
+                      key={`${att.filename}-${idx}`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white dark:bg-white/[0.07] border border-[#E2E8F0] dark:border-white/10 text-[#0F172A] dark:text-zinc-200"
+                    >
+                      <Paperclip className="w-3 h-3 text-[#2563EB]" />
+                      <span className="max-w-[160px] truncate">{att.filename}</span>
+                      <span className="text-[10px] text-[#64748B] dark:text-zinc-400">
+                        ({att.sizeLabel})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setComposeAttachments((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="text-slate-400 hover:text-red-500 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
 
-              <div className="px-4 py-2.5 border-t border-[#E2E8F0] dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/60">
-                <div className="flex items-center gap-1 text-[#64748B]">
-                  <button type="button" className="p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 rounded">
+              {/* Popover Inline de Inserir Link */}
+              {linkPopoverOpen && (
+                <div className="px-4 py-2.5 border-t border-[#E2E8F0] dark:border-white/[0.08] bg-slate-50 dark:bg-[#18181C] flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={linkText}
+                    onChange={(e) => setLinkText(e.target.value)}
+                    placeholder="Texto do link"
+                    className="w-36 px-2.5 py-1.5 rounded-lg text-xs border border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-white/[0.04] text-[#0F172A] dark:text-white outline-none focus:border-[#2563EB]"
+                  />
+                  <input
+                    type="text"
+                    value={linkUrl}
+                    onChange={(e) => setLinkUrl(e.target.value)}
+                    placeholder="https://exemplo.com.br"
+                    className="flex-1 px-2.5 py-1.5 rounded-lg text-xs border border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-white/[0.04] text-[#0F172A] dark:text-white outline-none focus:border-[#2563EB]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleInsertLink}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#2563EB] text-white cursor-pointer"
+                  >
+                    Inserir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLinkPopoverOpen(false)}
+                    className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* Barra inferior de formatação + anexos + Enviar */}
+              <div className="px-4 py-2.5 border-t border-[#E2E8F0] dark:border-white/[0.08] flex items-center justify-between bg-slate-50 dark:bg-[#151519] shrink-0">
+                <div className="flex items-center gap-1 text-[#64748B] dark:text-zinc-400">
+                  <button
+                    type="button"
+                    title="Negrito (Ctrl+B)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormat("bold")}
+                    className="p-1.5 hover:bg-slate-200 dark:hover:bg-white/10 hover:text-[#0F172A] dark:hover:text-white rounded-lg transition-colors cursor-pointer"
+                  >
                     <Bold className="w-3.5 h-3.5" />
                   </button>
-                  <button type="button" className="p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 rounded">
+                  <button
+                    type="button"
+                    title="Itálico (Ctrl+I)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormat("italic")}
+                    className="p-1.5 hover:bg-slate-200 dark:hover:bg-white/10 hover:text-[#0F172A] dark:hover:text-white rounded-lg transition-colors cursor-pointer"
+                  >
                     <Italic className="w-3.5 h-3.5" />
                   </button>
-                  <button type="button" className="p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 rounded">
+                  <button
+                    type="button"
+                    title="Sublinhado (Ctrl+U)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormat("underline")}
+                    className="p-1.5 hover:bg-slate-200 dark:hover:bg-white/10 hover:text-[#0F172A] dark:hover:text-white rounded-lg transition-colors cursor-pointer"
+                  >
                     <Underline className="w-3.5 h-3.5" />
                   </button>
-                  <button type="button" className="p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 rounded">
+                  <button
+                    type="button"
+                    title="Lista com marcadores"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyFormat("insertUnorderedList")}
+                    className="p-1.5 hover:bg-slate-200 dark:hover:bg-white/10 hover:text-[#0F172A] dark:hover:text-white rounded-lg transition-colors cursor-pointer"
+                  >
                     <List className="w-3.5 h-3.5" />
                   </button>
-                  <button type="button" className="p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 rounded">
+                  <button
+                    type="button"
+                    title="Inserir link"
+                    onClick={() => setLinkPopoverOpen((v) => !v)}
+                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                      linkPopoverOpen
+                        ? "bg-blue-500/15 text-[#2563EB]"
+                        : "hover:bg-slate-200 dark:hover:bg-white/10 hover:text-[#0F172A] dark:hover:text-white"
+                    }`}
+                  >
                     <LinkIcon className="w-3.5 h-3.5" />
                   </button>
-                  <button type="button" className="p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 rounded">
+                  <button
+                    type="button"
+                    title="Anexar arquivo (PDF, imagem, etc. até 10 MB)"
+                    onClick={() => attachInputRef.current?.click()}
+                    className="p-1.5 hover:bg-slate-200 dark:hover:bg-white/10 hover:text-[#2563EB] rounded-lg transition-colors cursor-pointer"
+                  >
                     <Paperclip className="w-3.5 h-3.5" />
                   </button>
+                  <input
+                    ref={attachInputRef}
+                    type="file"
+                    multiple
+                    onChange={handleAttachFiles}
+                    className="hidden"
+                  />
                 </div>
 
                 <button
                   type="submit"
                   disabled={sending}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1E40AF] text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <Send className="w-3.5 h-3.5" />
                   {sending ? "Enviando..." : "Enviar"}

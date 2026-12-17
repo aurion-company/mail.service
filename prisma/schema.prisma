@@ -130,3 +130,35 @@ model WebmailMessage {
 
   @@index([mailbox, folder])
 }
+
+model Campaign {
+  id             String              @id @default(cuid())
+  name           String
+  fromEmail      String
+  replyTo        String?
+  subject        String
+  htmlBody       String              @db.Text
+  status         String              @default("RUNNING") // DRAFT, RUNNING, PAUSED, COMPLETED, CANCELLED
+  ratePerMin     Int                 @default(30)
+  unsubscribeUrl String?
+  totalCount     Int                 @default(0)
+  sentCount      Int                 @default(0)
+  failedCount    Int                 @default(0)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  recipients     CampaignRecipient[]
+}
+
+model CampaignRecipient {
+  id         String    @id @default(cuid())
+  campaignId String
+  campaign   Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  email      String
+  name       String?
+  status     String    @default("PENDING") // PENDING, SENT, FAILED
+  errorMsg   String?
+  sentAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([campaignId, status])
+}

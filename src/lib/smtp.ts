@@ -1,5 +1,12 @@
 import nodemailer from "nodemailer";
 
+export interface MailAttachmentInput {
+  filename: string;
+  content: string; // base64 ou texto
+  encoding?: "base64" | "utf-8";
+  contentType?: string;
+}
+
 export interface SendMailInput {
   from: string;
   to: string | string[];
@@ -9,6 +16,8 @@ export interface SendMailInput {
   subject: string;
   html?: string;
   text?: string;
+  attachments?: MailAttachmentInput[];
+  headers?: Record<string, string>;
 }
 
 export async function sendViaStalwartSmtp(input: SendMailInput): Promise<{
@@ -41,6 +50,17 @@ export async function sendViaStalwartSmtp(input: SendMailInput): Promise<{
       greetingTimeout: 10000,
     });
 
+    const nodemailerAttachments = Array.isArray(input.attachments)
+      ? input.attachments
+          .filter((a) => a && a.filename && a.content)
+          .map((a) => ({
+            filename: String(a.filename),
+            content: String(a.content),
+            encoding: a.encoding === "utf-8" ? "utf-8" : "base64",
+            ...(a.contentType ? { contentType: String(a.contentType) } : {}),
+          }))
+      : undefined;
+
     const info = await transporter.sendMail({
       from: input.from,
       to: input.to,
@@ -50,6 +70,10 @@ export async function sendViaStalwartSmtp(input: SendMailInput): Promise<{
       subject: input.subject,
       html: input.html,
       text: input.text,
+      ...(nodemailerAttachments && nodemailerAttachments.length > 0
+        ? { attachments: nodemailerAttachments }
+        : {}),
+      ...(input.headers ? { headers: input.headers } : {}),
     });
 
     return {

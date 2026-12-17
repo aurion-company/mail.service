@@ -26,6 +26,7 @@ import {
   Archive,
   ClipboardList,
   Shield,
+  Megaphone,
 } from "lucide-react";
 
 interface AuthUser {
@@ -82,6 +83,7 @@ export function ObsidianShell({
         { href: "/admin/domains", label: "Domínios", icon: Globe, exact: false },
         { href: "/admin/mailboxes", label: "Caixas", icon: Mail, exact: false },
         { href: "/admin/logs", label: "Disparos & API", icon: Activity, exact: false },
+        { href: "/admin/campaigns", label: "Campanhas", icon: Megaphone, exact: false },
         { href: "/admin/audit", label: "Auditoria", icon: ClipboardList, exact: false },
       ]
     : [

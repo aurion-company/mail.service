@@ -31,7 +31,20 @@ export async function POST(req: NextRequest) {
   try {
     const apiKey = await validateBearer(req);
     const body = await req.json();
-    const { from, to, cc, bcc, subject, html, text, tags, metadata, internalWebmail } = body;
+    const {
+      from,
+      to,
+      cc,
+      bcc,
+      replyTo,
+      subject,
+      html,
+      text,
+      attachments,
+      tags,
+      metadata,
+      internalWebmail,
+    } = body;
 
     if (!apiKey && !internalWebmail) {
       return NextResponse.json(
@@ -51,15 +64,37 @@ export async function POST(req: NextRequest) {
     const systemName = apiKey ? apiKey.name : "Webmail AurionMail";
     const id = `log_${Date.now()}`;
 
+    const normalizedAttachments = Array.isArray(attachments)
+      ? attachments
+          .filter((a: Record<string, unknown>) => a && a.filename && a.content)
+          .map((a: Record<string, unknown>) => ({
+            filename: String(a.filename),
+            content: String(a.content),
+            encoding: (a.encoding === "utf-8" ? "utf-8" : "base64") as "base64" | "utf-8",
+            contentType: a.contentType ? String(a.contentType) : "application/pdf",
+          }))
+      : [];
+
+    const attachmentMeta = normalizedAttachments.map((a) => {
+      const approxBytes = a.encoding === "base64" ? Math.round((a.content.length * 3) / 4) : a.content.length;
+      const sizeLabel =
+        approxBytes >= 1024 * 1024
+          ? `${(approxBytes / (1024 * 1024)).toFixed(1)} MB`
+          : `${Math.max(1, Math.round(approxBytes / 1024))} KB`;
+      return { name: a.filename, size: sizeLabel, type: a.contentType };
+    });
+
     // Envia diretamente pelo Stalwart SMTP (porta 465 SSL/TLS) para entrega imediata
     const smtpRes = await sendViaStalwartSmtp({
       from,
       to,
       cc,
       bcc,
+      replyTo,
       subject,
       html: html || `<p>${text || ""}</p>`,
       text,
+      attachments: normalizedAttachments,
     });
 
     // Se o SMTP direto não estiver disponível, enfileira no BullMQ (Redis)
@@ -105,7 +140,10 @@ export async function POST(req: NextRequest) {
           attempts: smtpRes.sent ? 1 : 0,
           errorMsg: smtpRes.sent ? null : smtpRes.error || null,
           tags: tags || {},
-          metadata: metadata || {},
+          metadata: {
+            ...(metadata || {}),
+            ...(attachmentMeta.length > 0 ? { attachments: attachmentMeta } : {}),
+          },
         },
       });
       persistedId = created.id;
@@ -154,7 +192,8 @@ export async function POST(req: NextRequest) {
           htmlBody: msgHtml,
           unread: false,
           starred: false,
-          hasAttachments: false,
+          hasAttachments: attachmentMeta.length > 0,
+          attachments: attachmentMeta.length > 0 ? attachmentMeta : undefined,
         },
       });
     } catch {
@@ -185,6 +224,7 @@ export async function POST(req: NextRequest) {
         status,
         sentViaStalwart: smtpRes.sent,
         queuedInBullMQ,
+        attachmentsCount: normalizedAttachments.length,
         error: smtpRes.sent ? undefined : smtpRes.error,
       },
       { status: smtpRes.sent || queuedInBullMQ ? 202 : 502 }

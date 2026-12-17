@@ -18,6 +18,7 @@ import {
   LogOut,
   Sparkles,
   ClipboardList,
+  Megaphone,
 } from "lucide-react";
 
 interface AuthUser {
@@ -158,6 +159,7 @@ export function AppShell({ children, rightSlot, centerSlot }: AppShellProps) {
     { href: "/admin/domains", label: "Domínios", icon: Globe, exact: false },
     { href: "/admin/mailboxes", label: "Caixas", icon: Mail, exact: false },
     { href: "/admin/logs", label: "Disparos & API", icon: Activity, exact: false },
+    { href: "/admin/campaigns", label: "Campanhas", icon: Megaphone, exact: false },
     { href: "/admin/audit", label: "Auditoria", icon: ClipboardList, exact: false },
   ];
 

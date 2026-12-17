@@ -101,6 +101,26 @@ const ACTION_META: Record<string, { label: string; color: string }> = {
     label: "Pasta/Etiqueta Removida",
     color: "bg-red-500/15 text-red-500 border-red-500/30",
   },
+  SSO_TOKEN_ISSUED: {
+    label: "Token SSO Emitido",
+    color: "bg-purple-500/15 text-purple-400 border-purple-500/30",
+  },
+  EMAIL_RETRY: {
+    label: "Reenvio Manual de E-mail",
+    color: "bg-sky-500/15 text-sky-500 border-sky-500/30",
+  },
+  CAMPAIGN_CREATED: {
+    label: "Campanha Criada",
+    color: "bg-emerald-500/15 text-emerald-500 border-emerald-500/30",
+  },
+  CAMPAIGN_STATUS_UPDATED: {
+    label: "Status da Campanha Alterado",
+    color: "bg-blue-500/15 text-blue-500 border-blue-500/30",
+  },
+  CAMPAIGN_DELETED: {
+    label: "Campanha Excluída",
+    color: "bg-red-500/15 text-red-500 border-red-500/30",
+  },
 };
 
 function getEntityBadge(entity: string) {
