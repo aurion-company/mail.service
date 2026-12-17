@@ -459,18 +459,16 @@ export default function AdminDashboardPage() {
                   </svg>
 
                   {hoverIdx !== null && series[hoverIdx] && (
-                    <div className="mt-2 flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 text-xs">
-                      <span className="font-semibold text-[#0F172A] dark:text-white">
+                    <div className="pointer-events-none absolute top-1 right-3 flex items-center gap-3 px-3 py-1.5 rounded-lg bg-slate-900/90 dark:bg-slate-800/95 text-white border border-white/10 shadow-lg text-xs backdrop-blur-xs">
+                      <span className="font-semibold text-slate-200">
                         {series[hoverIdx].label}
                       </span>
-                      <div className="flex items-center gap-4">
-                        <span className="text-[#E11D48] font-medium">
-                          Recebidas: {series[hoverIdx].received}
-                        </span>
-                        <span className="text-[#14B8A6] font-medium">
-                          Enviadas: {series[hoverIdx].sent}
-                        </span>
-                      </div>
+                      <span className="text-[#FB7185] font-medium">
+                        Recebidas: {series[hoverIdx].received}
+                      </span>
+                      <span className="text-[#2DD4BF] font-medium">
+                        Enviadas: {series[hoverIdx].sent}
+                      </span>
                     </div>
                   )}
                 </div>
