@@ -51,13 +51,18 @@ async function upsertRecord(
       };
     }
 
-    const existing = (listData.result || []).find((r: { type: string; content: string }) => {
+    const matching = (listData.result || []).filter((r: { id: string; type: string; content: string }) => {
       if (record.type === "MX") return true;
-      if (record.content.startsWith("v=spf1")) return r.content?.startsWith("v=spf1");
-      if (record.content.startsWith("v=DKIM1")) return r.content?.includes("v=DKIM1");
-      if (record.content.startsWith("v=DMARC1")) return r.content?.startsWith("v=DMARC1");
+      const clean = (r.content || "").replace(/^"|"$/g, "");
+      if (record.content.startsWith("v=spf1")) return clean.includes("v=spf1");
+      if (record.content.startsWith("v=DKIM1")) return clean.includes("v=DKIM1");
+      if (record.content.startsWith("v=DMARC1")) return clean.includes("v=DMARC1");
+      if (record.content.startsWith("v=BIMI1")) return clean.includes("v=BIMI1");
       return false;
     });
+
+    const existing = matching[0];
+    const duplicates = matching.slice(1);
 
     const payload = {
       type: record.type,
@@ -73,6 +78,10 @@ async function upsertRecord(
         method: "PUT",
         body: JSON.stringify(payload),
       });
+      // Remove automaticamente quaisquer duplicados (evita SPF/DMARC PermError!)
+      for (const dup of duplicates) {
+        await cfFetch(`/zones/${zoneId}/dns_records/${dup.id}`, token, { method: "DELETE" });
+      }
       if (!upd.success) {
         return { action: "error", detail: upd.errors?.[0]?.message || "Falha ao atualizar" };
       }
@@ -147,7 +156,7 @@ export async function syncDomainToCloudflare(params: {
     {
       type: "TXT",
       name: params.domain,
-      content: `v=spf1 ip4:${params.vpsPublicIp} -all`,
+      content: `v=spf1 mx ip4:${params.vpsPublicIp} -all`,
     },
     {
       type: "TXT",
@@ -158,6 +167,11 @@ export async function syncDomainToCloudflare(params: {
       type: "TXT",
       name: `_dmarc.${params.domain}`,
       content: `v=DMARC1; p=quarantine; rua=mailto:postmaster@${params.domain}`,
+    },
+    {
+      type: "TXT",
+      name: `default._bimi.${params.domain}`,
+      content: `v=BIMI1; l=https://mail.gestaocomercial360.com.br/api/bimi/${params.domain}; a=;`,
     },
   ];
 

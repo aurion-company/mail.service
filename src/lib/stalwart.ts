@@ -200,6 +200,29 @@ export async function listStalwartPrincipals(
 export async function syncDomainToStalwart(
   domainName: string
 ): Promise<{ synced: boolean; dkimPublicKey?: string; error?: string }> {
+  // Copia os IDs de DNS automático (Cloudflare) e ACME do domínio principal no Stalwart
+  let dnsServerId: string | undefined;
+  let acmeProviderId: string | undefined;
+  try {
+    const existing = await stalwartJmapCall([
+      ["x:Domain/query", {}, "0"],
+      [
+        "x:Domain/get",
+        { "#ids": { resultOf: "0", name: "x:Domain/query", path: "/ids" } },
+        "1",
+      ],
+    ]);
+    const list = (existing.responses.find((r) => r[0] === "x:Domain/get")?.[1]?.list as Record<string, unknown>[]) || [];
+    for (const d of list) {
+      const dm = d.dnsManagement as Record<string, unknown> | undefined;
+      const cm = d.certificateManagement as Record<string, unknown> | undefined;
+      if (!dnsServerId && dm?.dnsServerId) dnsServerId = String(dm.dnsServerId);
+      if (!acmeProviderId && cm?.acmeProviderId) acmeProviderId = String(cm.acmeProviderId);
+    }
+  } catch {
+    // segue sem copiar IDs
+  }
+
   const res = await stalwartJmapCall([
     [
       "x:Domain/set",
@@ -207,6 +230,49 @@ export async function syncDomainToStalwart(
         create: {
           d1: {
             name: domainName,
+            enable: true,
+            dkimManagement: {
+              "@type": "Automatic",
+              algorithms: {
+                Dkim1Ed25519Sha256: true,
+                Dkim1RsaSha256: true,
+              },
+              selectorTemplate: "v{version}-{algorithm}-{date-%Y%m%d}",
+              rsaKeySize: "rsa2048",
+              rotateAfter: 7776000000,
+              retireAfter: 604800000,
+              deleteAfter: 2592000000,
+            },
+            ...(dnsServerId
+              ? {
+                  dnsManagement: {
+                    "@type": "Automatic",
+                    dnsServerId,
+                    publishRecords: {
+                      dkim: true,
+                      mx: true,
+                      spf: true,
+                      dmarc: true,
+                      srv: true,
+                      mtaSts: true,
+                      tlsRpt: true,
+                      autoConfig: true,
+                      autoConfigLegacy: true,
+                      autoDiscover: true,
+                    },
+                    allowSubdomainSigning: true,
+                  },
+                }
+              : {}),
+            ...(acmeProviderId
+              ? {
+                  certificateManagement: {
+                    "@type": "Automatic",
+                    acmeProviderId,
+                    subjectAlternativeNames: {},
+                  },
+                }
+              : {}),
           },
         },
       },

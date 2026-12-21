@@ -512,51 +512,56 @@ export default function AdminLeadsHygienePage() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => exportCsv("hot")}
-                  disabled={currentJob.hotCount === 0}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer disabled:opacity-40"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Baixar CSV — Só Leads Quentes ({currentJob.hotCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => exportCsv("valid")}
-                  disabled={currentJob.hotCount + currentJob.warmCount === 0}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/[0.09] text-slate-700 dark:text-zinc-200 cursor-pointer disabled:opacity-40"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-blue-500" />
-                  CSV Todos Válidos ({currentJob.hotCount + currentJob.warmCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => exportCsv("full")}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/[0.09] text-slate-700 dark:text-zinc-200 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 text-slate-400" />
-                  CSV Relatório Completo
-                </button>
-                <button
-                  type="button"
-                  onClick={handleGenerateAiReport}
-                  disabled={aiLoading}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white shadow-sm cursor-pointer disabled:opacity-50"
-                >
-                  <Sparkles className={`w-3.5 h-3.5 ${aiLoading ? "animate-spin" : ""}`} />
-                  {aiLoading ? "Analisando com IA..." : "Gerar Diagnóstico & Copy com IA"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSendToCampaign(false)}
-                  disabled={currentJob.hotCount === 0}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-sm cursor-pointer disabled:opacity-40 ml-auto"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Criar Campanha com Leads Quentes
-                </button>
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => exportCsv("hot")}
+                    disabled={currentJob.hotCount === 0}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm whitespace-nowrap cursor-pointer disabled:opacity-40"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    CSV Quentes ({currentJob.hotCount.toLocaleString("pt-BR")})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportCsv("valid")}
+                    disabled={currentJob.hotCount + currentJob.warmCount === 0}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/[0.09] text-slate-700 dark:text-zinc-200 whitespace-nowrap cursor-pointer disabled:opacity-40"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-blue-500" />
+                    CSV Válidos ({(currentJob.hotCount + currentJob.warmCount).toLocaleString("pt-BR")})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportCsv("full")}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/[0.09] text-slate-700 dark:text-zinc-200 whitespace-nowrap cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-slate-400" />
+                    Relatório Completo
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleGenerateAiReport}
+                    disabled={aiLoading}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white shadow-sm whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles className={`w-3.5 h-3.5 ${aiLoading ? "animate-spin" : ""}`} />
+                    {aiLoading ? "Analisando..." : "Diagnóstico & Copy IA"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSendToCampaign(false)}
+                    disabled={currentJob.hotCount === 0}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-sm whitespace-nowrap cursor-pointer disabled:opacity-40"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    Criar Campanha
+                  </button>
+                </div>
               </div>
             </div>
 
