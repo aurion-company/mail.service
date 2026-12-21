@@ -39,7 +39,8 @@ async function fetchJmapEndpoint(
   baseUrl: string,
   authHeader: string,
   methodCalls: unknown[],
-  extraHeaders?: Record<string, string>
+  extraHeaders?: Record<string, string>,
+  using?: string[]
 ) {
   return fetch(`${baseUrl.replace(/\/+$/, "")}/jmap/`, {
     method: "POST",
@@ -49,14 +50,17 @@ async function fetchJmapEndpoint(
       ...(extraHeaders || {}),
     },
     body: JSON.stringify({
-      using: ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
+      using: using || ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
       methodCalls,
     }),
     signal: AbortSignal.timeout(10000),
   });
 }
 
-async function stalwartJmapCall(methodCalls: unknown[]): Promise<{
+async function stalwartJmapCall(
+  methodCalls: unknown[],
+  using?: string[]
+): Promise<{
   ok: boolean;
   status: number;
   responses: [string, Record<string, unknown>, string][];
@@ -89,7 +93,13 @@ async function stalwartJmapCall(methodCalls: unknown[]): Promise<{
 
   for (const attempt of attempts) {
     try {
-      const res = await fetchJmapEndpoint(attempt.url, authHeader, methodCalls, attempt.headers);
+      const res = await fetchJmapEndpoint(
+        attempt.url,
+        authHeader,
+        methodCalls,
+        attempt.headers,
+        using
+      );
       if (res.ok) {
         const json = await res.json();
         return {
@@ -408,4 +418,251 @@ export async function updateMailboxInStalwart(params: {
   ]);
 
   return { synced: res.ok, error: res.error };
+}
+
+// Cache rápido de email -> accountId no Stalwart (5 min)
+const accountIdCache = new Map<string, { id: string; expiresAt: number }>();
+
+async function resolveStalwartAccountId(email: string): Promise<string | null> {
+  const clean = email.trim().toLowerCase();
+  const cached = accountIdCache.get(clean);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.id;
+  }
+
+  const res = await listStalwartPrincipals("individual");
+  if (!res.ok) return null;
+
+  for (const acc of res.items) {
+    if (!acc.id) continue;
+    const candidates = new Set<string>([
+      acc.name.toLowerCase(),
+      ...(acc.emails || []).map((e) => e.toLowerCase()),
+    ]);
+    for (const c of candidates) {
+      if (c.includes("@")) {
+        accountIdCache.set(c, { id: acc.id, expiresAt: Date.now() + 5 * 60_000 });
+      }
+    }
+  }
+
+  return accountIdCache.get(clean)?.id || null;
+}
+
+export interface LiveJmapMessage {
+  id: string;
+  mailbox: string;
+  folder: string;
+  labels: string[];
+  fromName: string;
+  fromEmail: string;
+  toEmail: string;
+  subject: string;
+  preview: string;
+  htmlBody: string;
+  unread: boolean;
+  starred: boolean;
+  hasAttachments: boolean;
+  attachments?: { name: string; size: string; type: string }[];
+  receivedAt: string;
+}
+
+function mapRoleToFolder(role?: string | null, name?: string): string {
+  const r = (role || "").toLowerCase();
+  const n = (name || "").toLowerCase();
+  if (r === "inbox" || n === "inbox") return "inbox";
+  if (r === "sent" || n.includes("sent")) return "sent";
+  if (r === "drafts" || n.includes("draft")) return "drafts";
+  if (r === "junk" || n.includes("junk") || n.includes("spam")) return "spam";
+  if (r === "trash" || n.includes("trash") || n.includes("deleted")) return "trash";
+  if (r === "archive" || n.includes("archive")) return "archived";
+  return "inbox";
+}
+
+export async function fetchStalwartJmapMessages(
+  mailboxEmail: string,
+  limit = 60
+): Promise<LiveJmapMessage[]> {
+  const accountId = await resolveStalwartAccountId(mailboxEmail);
+  if (!accountId) return [];
+
+  const res = await stalwartJmapCall(
+    [
+      ["Mailbox/get", { accountId }, "0"],
+      [
+        "Email/query",
+        {
+          accountId,
+          sort: [{ property: "receivedAt", isAscending: false }],
+          limit,
+        },
+        "1",
+      ],
+      [
+        "Email/get",
+        {
+          accountId,
+          "#ids": { resultOf: "1", name: "Email/query", path: "/ids" },
+          properties: [
+            "id",
+            "mailboxIds",
+            "from",
+            "to",
+            "subject",
+            "preview",
+            "receivedAt",
+            "keywords",
+            "hasAttachment",
+            "attachments",
+            "htmlBody",
+            "textBody",
+            "bodyValues",
+          ],
+          fetchHTMLBodyValues: true,
+          fetchTextBodyValues: true,
+        },
+        "2",
+      ],
+    ],
+    ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"]
+  );
+
+  if (!res.ok) return [];
+
+  const mailboxes =
+    (res.responses.find((r) => r[0] === "Mailbox/get")?.[1]?.list as Array<{
+      id: string;
+      name?: string;
+      role?: string | null;
+    }>) || [];
+
+  const mbxFolderMap = new Map<string, string>();
+  for (const mbx of mailboxes) {
+    mbxFolderMap.set(mbx.id, mapRoleToFolder(mbx.role, mbx.name));
+  }
+
+  const emails =
+    (res.responses.find((r) => r[0] === "Email/get")?.[1]?.list as Array<Record<string, unknown>>) ||
+    [];
+
+  return emails.map((em) => {
+    const rawId = String(em.id || "");
+    const mailboxIds = (em.mailboxIds as Record<string, boolean>) || {};
+    const firstMbxId = Object.keys(mailboxIds).find((k) => mailboxIds[k]) || "";
+    const folder = mbxFolderMap.get(firstMbxId) || "inbox";
+
+    const fromArr = (em.from as Array<{ name?: string; email?: string }>) || [];
+    const fromEmail = fromArr[0]?.email || "desconhecido@local";
+    const fromName = fromArr[0]?.name || fromEmail.split("@")[0];
+
+    const toArr = (em.to as Array<{ name?: string; email?: string }>) || [];
+    const toEmail = toArr.map((t) => t.email).filter(Boolean).join(", ") || mailboxEmail;
+
+    const keywords = (em.keywords as Record<string, boolean>) || {};
+    const unread = !keywords["$seen"];
+    const starred = Boolean(keywords["$flagged"]);
+
+    const bodyValues = (em.bodyValues as Record<string, { value?: string }>) || {};
+    const htmlParts = (em.htmlBody as Array<{ partId?: string }>) || [];
+    const textParts = (em.textBody as Array<{ partId?: string }>) || [];
+
+    let htmlBody = "";
+    if (htmlParts[0]?.partId && bodyValues[htmlParts[0].partId]?.value) {
+      htmlBody = String(bodyValues[htmlParts[0].partId].value);
+    } else if (textParts[0]?.partId && bodyValues[textParts[0].partId]?.value) {
+      const txt = String(bodyValues[textParts[0].partId].value);
+      htmlBody = `<div style="white-space:pre-wrap;font-family:Inter,sans-serif;line-height:1.6;">${txt
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")}</div>`;
+    } else {
+      htmlBody = `<p>${String(em.preview || "")}</p>`;
+    }
+
+    const rawAtts = (em.attachments as Array<{ name?: string; size?: number; type?: string }>) || [];
+    const attachments = rawAtts.map((a) => {
+      const bytes = Number(a.size || 0);
+      const size =
+        bytes >= 1024 * 1024
+          ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+          : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+      return {
+        name: a.name || "anexo",
+        size,
+        type: a.type || "application/octet-stream",
+      };
+    });
+
+    return {
+      id: `jmap_${accountId}_${rawId}`,
+      mailbox: mailboxEmail.toLowerCase(),
+      folder,
+      labels: [],
+      fromName,
+      fromEmail,
+      toEmail,
+      subject: String(em.subject || "(Sem assunto)"),
+      preview: String(em.preview || "").slice(0, 140),
+      htmlBody,
+      unread,
+      starred,
+      hasAttachments: Boolean(em.hasAttachment) || attachments.length > 0,
+      attachments: attachments.length > 0 ? attachments : undefined,
+      receivedAt: String(em.receivedAt || new Date().toISOString()),
+    };
+  });
+}
+
+export async function updateStalwartJmapMessage(
+  jmapCompositeId: string,
+  patch: { unread?: boolean; starred?: boolean; folder?: string }
+): Promise<boolean> {
+  // formato: jmap_<accountId>_<emailId>
+  const parts = jmapCompositeId.split("_");
+  if (parts.length < 3 || parts[0] !== "jmap") return false;
+  const accountId = parts[1];
+  const emailId = parts.slice(2).join("_");
+
+  const updateObj: Record<string, unknown> = {};
+  if (typeof patch.unread === "boolean") {
+    updateObj["keywords/$seen"] = patch.unread ? null : true;
+  }
+  if (typeof patch.starred === "boolean") {
+    updateObj["keywords/$flagged"] = patch.starred ? true : null;
+  }
+
+  if (patch.folder) {
+    const mbxRes = await stalwartJmapCall(
+      [["Mailbox/get", { accountId }, "0"]],
+      ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"]
+    );
+    const list =
+      (mbxRes.responses.find((r) => r[0] === "Mailbox/get")?.[1]?.list as Array<{
+        id: string;
+        name?: string;
+        role?: string | null;
+      }>) || [];
+    const target = list.find((m) => mapRoleToFolder(m.role, m.name) === patch.folder);
+    if (target?.id) {
+      updateObj.mailboxIds = { [target.id]: true };
+    }
+  }
+
+  if (Object.keys(updateObj).length === 0) return true;
+
+  const res = await stalwartJmapCall(
+    [
+      [
+        "Email/set",
+        {
+          accountId,
+          update: { [emailId]: updateObj },
+        },
+        "0",
+      ],
+    ],
+    ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"]
+  );
+
+  return res.ok;
 }

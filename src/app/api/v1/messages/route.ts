@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/store";
 import { prisma } from "@/lib/prisma";
+import {
+  fetchStalwartJmapMessages,
+  updateStalwartJmapMessage,
+} from "@/lib/stalwart";
 
 function formatTimeLabel(date: Date): string {
   const now = new Date();
@@ -16,28 +20,34 @@ function formatTimeLabel(date: Date): string {
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const mailbox = searchParams.get("mailbox");
+  const mailbox = (searchParams.get("mailbox") || "").trim().toLowerCase();
   const folder = searchParams.get("folder") || "inbox";
   const label = searchParams.get("label") || "";
   const q = (searchParams.get("q") || "").toLowerCase();
 
   try {
+    // 1. Busca mensagens ao vivo direto do Stalwart via JMAP (Entrada, Spam, Lixeira, etc.)
+    const liveJmap =
+      mailbox && mailbox !== "all"
+        ? await fetchStalwartJmapMessages(mailbox, 80).catch(() => [])
+        : [];
+
+    // 2. Busca mensagens salvas no PostgreSQL (enviados pelo Webmail/API + reações/labels)
     const dbMessages = await prisma.webmailMessage.findMany({
       where: {
         ...(mailbox && mailbox !== "all" ? { mailbox } : {}),
-        ...(label
-          ? { labels: { has: label } }
-          : folder === "starred"
-          ? { starred: true }
-          : folder !== "all"
-          ? { folder }
-          : {}),
       },
       orderBy: { receivedAt: "desc" },
-      take: 200,
+      take: 150,
     });
 
-    let items = dbMessages.map((m) => ({
+    const mappedJmap = liveJmap.map((m) => ({
+      ...m,
+      reactions: {} as Record<string, number>,
+      timeLabel: formatTimeLabel(new Date(m.receivedAt)),
+    }));
+
+    const mappedDb = dbMessages.map((m) => ({
       id: m.id,
       mailbox: m.mailbox,
       folder: m.folder,
@@ -51,11 +61,27 @@ export async function GET(req: NextRequest) {
       unread: m.unread,
       starred: m.starred,
       hasAttachments: m.hasAttachments,
-      attachments: (m.attachments as { name: string; size: string; type: string }[] | null) || undefined,
+      attachments:
+        (m.attachments as { name: string; size: string; type: string }[] | null) || undefined,
       reactions: (m.reactions as Record<string, number> | null) || {},
       receivedAt: m.receivedAt.toISOString(),
       timeLabel: formatTimeLabel(m.receivedAt),
     }));
+
+    // Mescla JMAP ao vivo + DB local (evitando duplicar enviados)
+    const combined = [...mappedJmap, ...mappedDb].sort(
+      (a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime()
+    );
+
+    let items = combined;
+
+    if (label) {
+      items = items.filter((m) => m.labels.includes(label));
+    } else if (folder === "starred") {
+      items = items.filter((m) => m.starred);
+    } else if (folder !== "all") {
+      items = items.filter((m) => m.folder === folder);
+    }
 
     if (q) {
       items = items.filter(
@@ -116,6 +142,12 @@ export async function PATCH(req: NextRequest) {
 
   if (!id) {
     return NextResponse.json({ error: "ID obrigatório" }, { status: 400 });
+  }
+
+  // Se for mensagem ao vivo do Stalwart JMAP, atualiza direto no Stalwart!
+  if (String(id).startsWith("jmap_")) {
+    await updateStalwartJmapMessage(String(id), { unread, starred, folder });
+    return NextResponse.json({ updated: true, id });
   }
 
   try {
