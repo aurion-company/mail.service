@@ -232,20 +232,38 @@ export async function syncDomainToStalwart(
 export async function syncMailboxToStalwart(
   payload: StalwartMailboxPayload
 ): Promise<{ synced: boolean; error?: string }> {
-  const [prefix, domainName] = payload.email.split("@");
+  const [prefix, domainName] = payload.email.trim().toLowerCase().split("@");
+  if (!prefix || !domainName) {
+    return { synced: false, error: "E-mail inválido para sincronizar no Stalwart" };
+  }
 
-  // Busca o domainId correspondente no Stalwart
-  const domainsRes = await listStalwartPrincipals("domain");
-  const matchedDom = domainsRes.items.find(
-    (d) => d.name.toLowerCase() === (domainName || "").toLowerCase()
+  // Busca o domainId correspondente no Stalwart (cria o domínio automaticamente se ainda não existir lá)
+  let domainsRes = await listStalwartPrincipals("domain");
+  let matchedDom = domainsRes.items.find(
+    (d) => d.name.toLowerCase() === domainName
   );
+  if (!matchedDom?.id) {
+    await syncDomainToStalwart(domainName);
+    domainsRes = await listStalwartPrincipals("domain");
+    matchedDom = domainsRes.items.find(
+      (d) => d.name.toLowerCase() === domainName
+    );
+  }
+
+  if (!matchedDom?.id) {
+    return { synced: false, error: `Domínio ${domainName} não encontrado no Stalwart` };
+  }
 
   const userObj: Record<string, unknown> = {
     "@type": "User",
-    name: payload.email,
+    name: prefix,
+    domainId: matchedDom.id,
     description: payload.displayName || prefix,
-    ...(matchedDom?.id ? { domainId: matchedDom.id } : {}),
-    ...(payload.quotaMb ? { quota: payload.quotaMb * 1024 * 1024 } : {}),
+    roles: { "@type": "User" },
+    permissions: { "@type": "Inherit" },
+    quotas: payload.quotaMb
+      ? { disk: payload.quotaMb * 1024 * 1024 }
+      : {},
     ...(payload.password
       ? {
           credentials: {
@@ -270,7 +288,16 @@ export async function syncMailboxToStalwart(
     ],
   ]);
 
-  return { synced: res.ok, error: res.error };
+  const setResp = res.responses.find((r) => r[0] === "x:Account/set")?.[1];
+  const notCreated = (setResp?.notCreated as Record<string, unknown> | undefined)?.u1;
+  if (notCreated) {
+    return {
+      synced: false,
+      error: `Stalwart recusou criação: ${JSON.stringify(notCreated).slice(0, 180)}`,
+    };
+  }
+
+  return { synced: res.ok && Boolean(setResp?.created), error: res.error };
 }
 
 export async function updateMailboxInStalwart(params: {

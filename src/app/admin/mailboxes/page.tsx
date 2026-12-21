@@ -533,7 +533,10 @@ export default function MailboxesPage() {
                     type="text"
                     required
                     value={prefix}
-                    onChange={(e) => setPrefix(e.target.value)}
+                    onChange={(e) => {
+                      const v = e.target.value.trim();
+                      setPrefix(v.includes("@") ? v.split("@")[0] : v);
+                    }}
                     placeholder="ex: comercial"
                     className="w-1/2 px-3.5 py-2.5 text-sm bg-transparent outline-none"
                   />
