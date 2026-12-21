@@ -141,6 +141,10 @@ const ACTION_META: Record<string, { label: string; color: string }> = {
     label: "Filtro/Regra Criada",
     color: "bg-indigo-500/15 text-indigo-400 border-indigo-500/30",
   },
+  LEAD_HYGIENE_RUN: {
+    label: "Higienização de Leads CSV",
+    color: "bg-orange-500/15 text-orange-500 border-orange-500/30",
+  },
 };
 
 function getEntityBadge(entity: string) {

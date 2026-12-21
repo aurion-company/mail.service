@@ -129,6 +129,21 @@ export default function AdminCampaignsPage() {
 
   useEffect(() => {
     loadAll();
+    // Pre-preenche Nova Campanha se veio do Filtro de Leads Quentes (/admin/leads)
+    try {
+      const raw = sessionStorage.getItem("aurionmail_prefill_campaign");
+      if (raw && typeof window !== "undefined" && window.location.search.includes("prefill=hot")) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.recipientsText) {
+          setName(parsed.name || "Campanha — Leads Quentes");
+          setRecipientsText(parsed.recipientsText);
+          setModalOpen(true);
+        }
+        sessionStorage.removeItem("aurionmail_prefill_campaign");
+      }
+    } catch {
+      // ignora
+    }
     const poll = setInterval(() => {
       fetch("/api/admin/campaigns")
         .then((r) => (r.ok ? r.json() : null))

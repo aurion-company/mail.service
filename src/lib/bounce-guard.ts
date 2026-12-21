@@ -251,3 +251,168 @@ export async function recordHardBounceIfPermanent(
     return false;
   }
 }
+
+const FREE_PROVIDERS = new Set([
+  "gmail.com",
+  "googlemail.com",
+  "hotmail.com",
+  "hotmail.com.br",
+  "outlook.com",
+  "outlook.com.br",
+  "live.com",
+  "msn.com",
+  "yahoo.com",
+  "yahoo.com.br",
+  "icloud.com",
+  "me.com",
+  "mac.com",
+  "uol.com.br",
+  "bol.com.br",
+  "terra.com.br",
+  "ig.com.br",
+  "globo.com",
+  "globomail.com",
+  "proton.me",
+  "protonmail.com",
+  "aol.com",
+]);
+
+const GENERIC_ROLE_PREFIXES = new Set([
+  "noreply",
+  "no-reply",
+  "nao-responda",
+  "naoresponda",
+  "admin",
+  "administrador",
+  "info",
+  "informacoes",
+  "contato",
+  "suporte",
+  "support",
+  "sac",
+  "financeiro",
+  "faturamento",
+  "cobranca",
+  "vendas",
+  "comercial",
+  "rh",
+  "marketing",
+  "atendimento",
+  "postmaster",
+  "webmaster",
+  "billing",
+  "hello",
+  "oi",
+  "ola",
+  "geral",
+  "secretaria",
+  "recepcao",
+  "compras",
+]);
+
+export interface QualifiedLeadItem {
+  email: string;
+  tier: "HOT" | "WARM" | "BLOCKED";
+  segment: "CORPORATE" | "PERSONAL" | "GENERIC" | "INVALID";
+  score: number;
+  code: EmailValidationResult["code"];
+  reason: string;
+  suggestion?: string;
+  row: Record<string, string>;
+}
+
+export async function qualifyLeadBatch(
+  rows: { email: string; row: Record<string, string> }[]
+): Promise<QualifiedLeadItem[]> {
+  let suppressedSet = new Set<string>();
+  try {
+    const dbSup = await prisma.suppression.findMany({ select: { email: true } });
+    suppressedSet = new Set(dbSup.map((s) => s.email.toLowerCase()));
+  } catch {
+    // fallback vazio
+  }
+
+  const output: QualifiedLeadItem[] = [];
+  const CHUNK = 25;
+
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    const slice = rows.slice(i, i + CHUNK);
+    const evaluated = await Promise.all(
+      slice.map(async ({ email, row }): Promise<QualifiedLeadItem> => {
+        const clean = email.trim().toLowerCase();
+
+        if (suppressedSet.has(clean)) {
+          return {
+            email: clean,
+            tier: "BLOCKED",
+            segment: "INVALID",
+            score: 0,
+            code: "SUPPRESSED",
+            reason: "Bloqueado na Lista de Supressão (Hard Bounce anterior)",
+            row,
+          };
+        }
+
+        const res = await validateRecipientEmail(clean, {
+          checkMx: true,
+          checkSuppression: false,
+        });
+
+        if (!res.valid) {
+          return {
+            email: clean,
+            tier: "BLOCKED",
+            segment: "INVALID",
+            score: 0,
+            code: res.code,
+            reason: res.reason || "E-mail inválido",
+            suggestion: res.suggestion,
+            row,
+          };
+        }
+
+        const [localPart, domain] = clean.split("@");
+        const isGeneric = GENERIC_ROLE_PREFIXES.has(localPart);
+        const isFree = FREE_PROVIDERS.has(domain);
+
+        if (isGeneric) {
+          return {
+            email: clean,
+            tier: "WARM",
+            segment: "GENERIC",
+            score: 60,
+            code: "OK",
+            reason: "MX válido, mas caixa genérica/departamental",
+            row,
+          };
+        }
+
+        if (!isFree) {
+          return {
+            email: clean,
+            tier: "HOT",
+            segment: "CORPORATE",
+            score: 96,
+            code: "OK",
+            reason: "Lead Quente — Domínio corporativo com MX ativo",
+            row,
+          };
+        }
+
+        return {
+          email: clean,
+          tier: "HOT",
+          segment: "PERSONAL",
+          score: 85,
+          code: "OK",
+          reason: "Lead Quente — E-mail pessoal válido com MX ativo",
+          row,
+        };
+      })
+    );
+
+    output.push(...evaluated);
+  }
+
+  return output;
+}

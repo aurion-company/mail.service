@@ -218,3 +218,17 @@ model MailFilter {
 
   @@index([mailboxEmail])
 }
+
+model LeadHygieneJob {
+  id              String   @id @default(cuid())
+  name            String
+  fileName        String?
+  totalImported   Int      @default(0)
+  duplicatesCount Int      @default(0)
+  hotCount        Int      @default(0)
+  corporateCount  Int      @default(0)
+  warmCount       Int      @default(0)
+  blockedCount    Int      @default(0)
+  createdBy       String   @default("admin")
+  createdAt       DateTime @default(now())
+}
