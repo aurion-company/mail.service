@@ -229,6 +229,9 @@ model LeadHygieneJob {
   corporateCount  Int      @default(0)
   warmCount       Int      @default(0)
   blockedCount    Int      @default(0)
+  headers         Json?
+  results         Json?
+  aiReport        Json?
   createdBy       String   @default("admin")
   createdAt       DateTime @default(now())
 }

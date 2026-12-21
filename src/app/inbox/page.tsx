@@ -88,6 +88,16 @@ interface MailboxItem {
   id: string;
   email: string;
   displayName: string;
+  quotaMb?: number;
+  usedMb?: number;
+}
+
+function formatStorageMb(mb: number): string {
+  if (mb >= 1024) {
+    const gb = mb / 1024;
+    return Number.isInteger(gb) ? `${gb} GB` : `${gb.toFixed(1)} GB`;
+  }
+  return `${Math.max(0, Math.round(mb))} MB`;
 }
 
 interface LabelItem {
@@ -226,7 +236,15 @@ export default function InboxPage() {
         setMailboxes(
           allowed.length > 0
             ? allowed
-            : [{ id: "self", email: user.email, displayName: user.name }]
+            : [
+                {
+                  id: "self",
+                  email: user.email,
+                  displayName: user.name,
+                  quotaMb: authData?.mailboxQuota?.quotaMb ?? 1024,
+                  usedMb: authData?.mailboxQuota?.usedMb ?? 0,
+                },
+              ]
         );
         setActiveMailbox(user.allowedMailboxes[0]);
       }
@@ -696,6 +714,29 @@ export default function InboxPage() {
         </div>
       }
     >
+      {/* Banner estilo Gmail quando Auto-Resposta de Férias estiver ativa */}
+      {prefs.autoReplyEnabled && (
+        <div className="px-5 py-2 bg-amber-500/15 border-b border-amber-500/30 flex items-center justify-between gap-3 text-xs text-amber-800 dark:text-amber-200">
+          <span>
+            🌴 <strong>Resposta Automática de Férias ativa:</strong> &ldquo;{prefs.autoReplySubject}&rdquo;
+          </span>
+          <button
+            type="button"
+            onClick={async () => {
+              const next = { ...prefs, autoReplyEnabled: false };
+              setPrefs(next);
+              await fetch("/api/v1/preferences", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ...next, mailboxEmail: activeMailbox }),
+              });
+            }}
+            className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 font-semibold cursor-pointer"
+          >
+            Encerrar agora
+          </button>
+        </div>
+      )}
       <div className="flex-1 flex h-[calc(100vh-3.5rem)] overflow-hidden">
         {/* Coluna 1: Sidebar de Navegação (220px) */}
         <aside className="w-[220px] shrink-0 bg-white dark:bg-[#0F172A] border-r border-[#E2E8F0] dark:border-slate-800 flex flex-col justify-between p-3 overflow-y-auto">
@@ -809,17 +850,34 @@ export default function InboxPage() {
           </div>
 
           <div className="pt-3 border-t border-[#E2E8F0] dark:border-slate-800 space-y-2">
-            <div className="px-1">
-              <div className="flex justify-between text-[11px] text-[#64748B] mb-1">
-                <span>Armazenamento</span>
-                <span className="font-medium">1.4 GB / 10 GB</span>
-              </div>
-              <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                <div className="h-full w-[14%] bg-[#2563EB] rounded-full" />
-              </div>
-            </div>
+            {(() => {
+              const currentMbx = mailboxes.find(
+                (m) => m.email.toLowerCase() === activeMailbox.toLowerCase()
+              );
+              const quotaMb = currentMbx?.quotaMb || 1024;
+              const usedMb = currentMbx?.usedMb || 0;
+              const pct = Math.min(100, Math.round((usedMb / Math.max(1, quotaMb)) * 100));
+              const barColor =
+                pct >= 90 ? "bg-red-500" : pct >= 75 ? "bg-amber-500" : "bg-[#2563EB]";
+              return (
+                <div className="px-1">
+                  <div className="flex justify-between text-[11px] text-[#64748B] mb-1">
+                    <span>Armazenamento</span>
+                    <span className="font-medium">
+                      {formatStorageMb(usedMb)} / {formatStorageMb(quotaMb)}
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full ${barColor} rounded-full transition-all duration-300`}
+                      style={{ width: `${Math.max(pct, usedMb > 0 ? 3 : 0)}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
             <div className="flex items-center justify-between px-1 text-[11px] text-[#64748B]">
-              <span>Stalwart JMAP</span>
+              <span>{isAdmin ? "Stalwart JMAP" : "Webmail Seguro"}</span>
               <span className="inline-flex items-center gap-1">
                 <HelpCircle className="w-3 h-3" /> Atalhos (?)
               </span>
@@ -985,9 +1043,11 @@ export default function InboxPage() {
                         >
                           {msg.subject}
                         </p>
-                        <p className="text-xs text-[#64748B] dark:text-slate-500 truncate mt-1">
-                          {msg.preview}
-                        </p>
+                        {prefs.density !== "compact" && (
+                          <p className="text-xs text-[#64748B] dark:text-slate-500 truncate mt-1">
+                            {msg.preview}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1388,6 +1448,7 @@ export default function InboxPage() {
                   ref={editorRef}
                   contentEditable
                   suppressContentEditableWarning
+                  style={{ fontFamily: `${prefs.defaultFont || "Inter"}, Arial, sans-serif` }}
                   onInput={(e) => setComposeBody(e.currentTarget.innerHTML)}
                   className="min-h-full p-4 text-sm outline-none text-[#0F172A] dark:text-zinc-100 leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_a]:text-[#2563EB] [&_a]:underline"
                 />

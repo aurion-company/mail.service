@@ -132,16 +132,59 @@ function parseCsvLeads(rawText: string): {
   return { headers, emailColumn, uniqueRows, totalImported, duplicatesCount };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const session = await getServerSession();
   if (!session || session.role !== "SUPER_ADMIN") {
     return NextResponse.json({ error: "Acesso restrito ao administrador." }, { status: 403 });
   }
 
+  const { searchParams } = new URL(req.url);
+  const id = searchParams.get("id");
+
   try {
+    // Se pediu um ID específico, retorna a análise completa para reabrir e baixar CSVs
+    if (id) {
+      const job = await prisma.leadHygieneJob.findUnique({ where: { id } });
+      if (!job) {
+        return NextResponse.json({ error: "Análise não encontrada." }, { status: 404 });
+      }
+      return NextResponse.json({
+        job: {
+          id: job.id,
+          name: job.name,
+          fileName: job.fileName,
+          totalImported: job.totalImported,
+          duplicatesCount: job.duplicatesCount,
+          hotCount: job.hotCount,
+          corporateCount: job.corporateCount,
+          warmCount: job.warmCount,
+          blockedCount: job.blockedCount,
+          createdBy: job.createdBy,
+          createdAt: job.createdAt.toISOString(),
+        },
+        headers: (job.headers as string[] | null) || ["email"],
+        items: (job.results as unknown[] | null) || [],
+        aiReport: job.aiReport || null,
+      });
+    }
+
+    // Lista leve do histórico (sem carregar o JSON pesado de results)
     const jobs = await prisma.leadHygieneJob.findMany({
       orderBy: { createdAt: "desc" },
       take: 30,
+      select: {
+        id: true,
+        name: true,
+        fileName: true,
+        totalImported: true,
+        duplicatesCount: true,
+        hotCount: true,
+        corporateCount: true,
+        warmCount: true,
+        blockedCount: true,
+        createdBy: true,
+        createdAt: true,
+      },
     });
     return NextResponse.json({
       jobs: jobs.map((j) => ({
@@ -152,6 +195,22 @@ export async function GET() {
   } catch {
     return NextResponse.json({ jobs: [] });
   }
+}
+
+export async function DELETE(req: NextRequest) {
+  const session = await getServerSession();
+  if (!session || session.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ error: "Acesso restrito ao administrador." }, { status: 403 });
+  }
+
+  const { searchParams } = new URL(req.url);
+  const id = searchParams.get("id") || "";
+  if (!id) {
+    return NextResponse.json({ error: "ID obrigatório." }, { status: 400 });
+  }
+
+  await prisma.leadHygieneJob.delete({ where: { id } });
+  return NextResponse.json({ deleted: true });
 }
 
 export async function POST(req: NextRequest) {
@@ -209,11 +268,22 @@ export async function POST(req: NextRequest) {
         corporateCount,
         warmCount,
         blockedCount,
+        headers,
+        results: items as unknown as object,
         createdBy: session.email,
       },
     });
     savedJob = {
-      ...dbJob,
+      id: dbJob.id,
+      name: dbJob.name,
+      fileName: dbJob.fileName,
+      totalImported: dbJob.totalImported,
+      duplicatesCount: dbJob.duplicatesCount,
+      hotCount: dbJob.hotCount,
+      corporateCount: dbJob.corporateCount,
+      warmCount: dbJob.warmCount,
+      blockedCount: dbJob.blockedCount,
+      createdBy: dbJob.createdBy,
       createdAt: dbJob.createdAt.toISOString(),
     };
   } catch {

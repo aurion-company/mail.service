@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "@/lib/auth";
 import { generateWithSmartAi } from "@/lib/ai-router";
+import { prisma } from "@/lib/prisma";
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession();
@@ -10,6 +11,7 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json();
   const {
+    jobId,
     listName,
     totalImported,
     duplicatesCount,
@@ -50,6 +52,11 @@ Responda SEMPRE em JSON válido em Português do Brasil com as chaves exatas:
   if (ai.text) {
     try {
       const parsed = JSON.parse(ai.text);
+      if (jobId) {
+        prisma.leadHygieneJob
+          .update({ where: { id: String(jobId) }, data: { aiReport: parsed } })
+          .catch(() => {});
+      }
       return NextResponse.json({
         report: parsed,
         aiMeta: {

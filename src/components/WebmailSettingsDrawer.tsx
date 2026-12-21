@@ -89,6 +89,8 @@ export function WebmailSettingsDrawer({
   const [fDelete, setFDelete] = useState(false);
   const [fLabel, setFLabel] = useState("");
   const [fForward, setFForward] = useState("");
+  const [applyingFilters, setApplyingFilters] = useState(false);
+  const [filterApplyMsg, setFilterApplyMsg] = useState<string | null>(null);
 
   // Novo Template
   const [tName, setTName] = useState("");
@@ -165,6 +167,22 @@ export function WebmailSettingsDrawer({
   const handleDeleteFilter = async (id: string) => {
     await fetch(`/api/v1/filters?id=${encodeURIComponent(id)}`, { method: "DELETE" });
     setFilters((prev) => prev.filter((f) => f.id !== id));
+  };
+
+  const handleApplyFiltersNow = async () => {
+    setApplyingFilters(true);
+    setFilterApplyMsg(null);
+    try {
+      const res = await fetch("/api/v1/filters/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mailboxEmail }),
+      });
+      const data = await res.json();
+      setFilterApplyMsg(data.message || "Regras aplicadas!");
+    } finally {
+      setApplyingFilters(false);
+    }
   };
 
   const handleCreateTemplate = async (e: React.FormEvent) => {
@@ -617,13 +635,31 @@ export function WebmailSettingsDrawer({
                         className="px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.04] text-slate-900 dark:text-white"
                       />
                     </div>
-                    <button
-                      type="submit"
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Criar Filtro
-                    </button>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <button
+                        type="submit"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Criar Filtro
+                      </button>
+                      {filters.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={applyingFilters}
+                          onClick={handleApplyFiltersNow}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 cursor-pointer disabled:opacity-50"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          {applyingFilters ? "Aplicando..." : "Aplicar Regras nas Mensagens Agora"}
+                        </button>
+                      )}
+                    </div>
+                    {filterApplyMsg && (
+                      <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                        {filterApplyMsg}
+                      </p>
+                    )}
                   </form>
 
                   <div className="space-y-2">

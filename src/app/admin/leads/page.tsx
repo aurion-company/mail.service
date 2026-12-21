@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import {
   Flame,
   Upload,
@@ -18,6 +19,8 @@ import {
   FileSpreadsheet,
   Clock,
   RefreshCw,
+  FolderOpen,
+  Trash2,
 } from "lucide-react";
 
 interface HygieneJob {
@@ -84,6 +87,59 @@ export default function AdminLeadsHygienePage() {
   // Histórico salvo no PostgreSQL
   const [history, setHistory] = useState<HygieneJob[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
+  const [openingJobId, setOpeningJobId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<HygieneJob | null>(null);
+  const [deletingJob, setDeletingJob] = useState(false);
+  const reportSectionRef = useRef<HTMLDivElement>(null);
+
+  const handleOpenHistoryJob = async (jobId: string) => {
+    setOpeningJobId(jobId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/leads/hygiene?id=${encodeURIComponent(jobId)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Não foi possível abrir esta análise.");
+        return;
+      }
+      if (!data.items || data.items.length === 0) {
+        setError(
+          "Esta análise foi criada antes da gravação completa dos resultados. Processe o CSV novamente para salvar os dados para download futuro."
+        );
+        return;
+      }
+      setCurrentJob(data.job);
+      setHeaders(data.headers || ["email"]);
+      setItems(data.items || []);
+      setAiReport(data.aiReport || null);
+      setAiMeta(null);
+      setFilterTier("ALL");
+      setSearch("");
+      setTimeout(() => {
+        reportSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    } finally {
+      setOpeningJobId(null);
+    }
+  };
+
+  const confirmDeleteJob = async () => {
+    if (!deleteTarget) return;
+    setDeletingJob(true);
+    try {
+      await fetch(`/api/admin/leads/hygiene?id=${encodeURIComponent(deleteTarget.id)}`, {
+        method: "DELETE",
+      });
+      setHistory((prev) => prev.filter((h) => h.id !== deleteTarget.id));
+      if (currentJob?.id === deleteTarget.id) {
+        setCurrentJob(null);
+        setItems([]);
+      }
+      setDeleteTarget(null);
+    } finally {
+      setDeletingJob(false);
+    }
+  };
 
   const loadHistory = async () => {
     setLoadingHistory(true);
@@ -178,6 +234,7 @@ export default function AdminLeadsHygienePage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          jobId: currentJob.id,
           listName: currentJob.name,
           totalImported: currentJob.totalImported,
           duplicatesCount: currentJob.duplicatesCount,
@@ -387,7 +444,7 @@ export default function AdminLeadsHygienePage() {
 
         {/* Relatório do Resultado */}
         {currentJob && items.length > 0 && (
-          <div className="space-y-5">
+          <div ref={reportSectionRef} className="space-y-5">
             {/* Cards KPI do Relatório */}
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
               <div className="rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-white/[0.03] p-4">
@@ -697,12 +754,13 @@ export default function AdminLeadsHygienePage() {
                   <th className="py-3 px-4">🟡 Mornos</th>
                   <th className="py-3 px-4">❌ Bloqueados</th>
                   <th className="py-3 px-4">Aproveitamento</th>
+                  <th className="py-3 px-4 text-right">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
                 {history.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                    <td colSpan={8} className="py-8 text-center text-slate-400">
                       Nenhuma lista analisada ainda. Suba seu primeiro CSV acima!
                     </td>
                   </tr>
@@ -710,8 +768,17 @@ export default function AdminLeadsHygienePage() {
                   history.map((h) => {
                     const uniqueTotal = Math.max(1, h.totalImported - h.duplicatesCount);
                     const pct = Math.round((h.hotCount / uniqueTotal) * 100);
+                    const isOpened = currentJob?.id === h.id;
                     return (
-                      <tr key={h.id} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.02]">
+                      <tr
+                        key={h.id}
+                        onClick={() => handleOpenHistoryJob(h.id)}
+                        className={`cursor-pointer transition-colors ${
+                          isOpened
+                            ? "bg-blue-500/10"
+                            : "hover:bg-slate-50/70 dark:hover:bg-white/[0.03]"
+                        }`}
+                      >
                         <td className="py-3 px-4 font-mono text-[11px] text-slate-500 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1">
                             <Clock className="w-3 h-3 opacity-60" />
@@ -735,6 +802,30 @@ export default function AdminLeadsHygienePage() {
                         <td className="py-3 px-4 font-mono font-bold text-slate-700 dark:text-zinc-200">
                           {pct}%
                         </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div
+                            className="inline-flex items-center gap-1.5"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              disabled={openingJobId === h.id}
+                              onClick={() => handleOpenHistoryJob(h.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#EFF6FF] dark:bg-blue-500/15 hover:bg-[#DBEAFE] dark:hover:bg-blue-500/25 text-[#1D4ED8] dark:text-blue-300 cursor-pointer disabled:opacity-50"
+                            >
+                              <FolderOpen className="w-3.5 h-3.5" />
+                              {openingJobId === h.id ? "Abrindo..." : "Abrir / Baixar"}
+                            </button>
+                            <button
+                              type="button"
+                              title="Excluir do histórico"
+                              onClick={() => setDeleteTarget(h)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     );
                   })
@@ -744,6 +835,17 @@ export default function AdminLeadsHygienePage() {
           </div>
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Excluir Análise do Histórico"
+        description="Esta ação remove o relatório e os resultados filtrados salvos desta higienização no banco de dados."
+        targetLabel={deleteTarget?.name}
+        confirmText="Sim, excluir análise"
+        loading={deletingJob}
+        onConfirm={confirmDeleteJob}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </AppShell>
   );
 }
