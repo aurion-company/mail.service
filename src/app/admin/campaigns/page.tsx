@@ -137,6 +137,8 @@ export default function AdminCampaignsPage() {
         if (parsed?.recipientsText) {
           setName(parsed.name || "Campanha — Leads Quentes");
           setRecipientsText(parsed.recipientsText);
+          if (parsed.subject) setSubject(parsed.subject);
+          if (parsed.htmlBody) setHtmlBody(parsed.htmlBody);
           setModalOpen(true);
         }
         sessionStorage.removeItem("aurionmail_prefill_campaign");

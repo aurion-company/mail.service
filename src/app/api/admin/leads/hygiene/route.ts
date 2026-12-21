@@ -46,11 +46,17 @@ function parseCsvLeads(rawText: string): {
     return { headers: [], emailColumn: "email", uniqueRows: [], totalImported: 0, duplicatesCount: 0 };
   }
 
-  // Detecta separador predominante (; ou ,)
+  // Detecta separador predominante: TAB (\t — padrão RD Station), ponto-e-vírgula (;) ou vírgula (,)
   const firstLine = lines[0];
+  const tabCount = (firstLine.match(/\t/g) || []).length;
   const semiCount = (firstLine.match(/;/g) || []).length;
   const commaCount = (firstLine.match(/,/g) || []).length;
-  const delimiter = semiCount > commaCount ? ";" : ",";
+  const delimiter =
+    tabCount >= semiCount && tabCount >= commaCount && tabCount > 0
+      ? "\t"
+      : semiCount > commaCount
+      ? ";"
+      : ",";
 
   const firstCells = splitCsvLine(firstLine, delimiter);
   const firstLineHasEmail = firstCells.some((c) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c));
@@ -99,8 +105,14 @@ function parseCsvLeads(rawText: string): {
 
   for (const dl of dataLines) {
     const cells = splitCsvLine(dl, delimiter);
-    const rawEmail = (cells[emailColIdx] || "").trim();
+    let rawEmail = (cells[emailColIdx] || "").trim();
     if (!rawEmail) continue;
+
+    // Se a célula tiver texto extra ao redor do e-mail (ex: "Nome <a@b.com>" ou espaço), extrai o e-mail limpo
+    if (rawEmail.includes(" ") || rawEmail.includes("<")) {
+      const m = rawEmail.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+      if (m) rawEmail = m[0];
+    }
 
     totalImported += 1;
     const key = rawEmail.toLowerCase();
@@ -163,8 +175,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Nenhum registro encontrado no CSV enviado." }, { status: 400 });
   }
 
-  // Limite de segurança por requisição (evita timeout HTTP)
-  const limitedRows = uniqueRows.slice(0, 5000);
+  // Suporta bases grandes do RD Station (até 50.000 leads únicos) com pré-resolução rápida de MX por domínio único
+  const limitedRows = uniqueRows.slice(0, 50000);
   const items = await qualifyLeadBatch(limitedRows);
 
   const hotCount = items.filter((i) => i.tier === "HOT").length;

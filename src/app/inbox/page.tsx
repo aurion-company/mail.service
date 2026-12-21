@@ -43,6 +43,7 @@ import {
   ShieldCheck,
   ShieldAlert,
   Lock,
+  Sparkles,
 } from "lucide-react";
 
 const QUICK_EMOJIS = ["💖", "👍", "🔥", "😄", "🙌", "😊", "🎉", "🚀"];
@@ -158,6 +159,9 @@ export default function InboxPage() {
   const [composeReadReceipt, setComposeReadReceipt] = useState(false);
   const [composeConfidential, setComposeConfidential] = useState(false);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [aiComposeOpen, setAiComposeOpen] = useState(false);
+  const [aiInstruction, setAiInstruction] = useState("");
+  const [aiComposing, setAiComposing] = useState(false);
   const [reactionBarOpen, setReactionBarOpen] = useState(false);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
   const [savingTemplateName, setSavingTemplateName] = useState("");
@@ -472,6 +476,37 @@ export default function InboxPage() {
       }, 30);
     }
     setPendingUndoSend(null);
+  };
+
+  const handleAiCompose = async () => {
+    if (!aiInstruction.trim() && !composeBody.trim()) return;
+    setAiComposing(true);
+    setComposeError(null);
+    try {
+      const res = await fetch("/api/v1/ai-compose", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          instruction: aiInstruction.trim(),
+          subject: composeSubject,
+          currentBody: editorRef.current?.innerText || composeBody,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setComposeError(data.error || "IA temporariamente indisponível.");
+        return;
+      }
+      if (data.subject && !composeSubject.trim()) setComposeSubject(data.subject);
+      if (data.html) {
+        setComposeBody(data.html);
+        if (editorRef.current) editorRef.current.innerHTML = data.html;
+      }
+      setAiInstruction("");
+      setAiComposeOpen(false);
+    } finally {
+      setAiComposing(false);
+    }
   };
 
   const handleSaveCurrentAsTemplate = async () => {
@@ -1474,6 +1509,41 @@ export default function InboxPage() {
                 </div>
               )}
 
+              {/* Popover Assistente de Escrita com IA (Groq -> Gemini) */}
+              {aiComposeOpen && (
+                <div className="px-4 py-2.5 border-t border-[#E2E8F0] dark:border-white/[0.08] bg-violet-50/70 dark:bg-violet-950/20 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-violet-500 shrink-0" />
+                  <input
+                    type="text"
+                    value={aiInstruction}
+                    onChange={(e) => setAiInstruction(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAiCompose();
+                      }
+                    }}
+                    placeholder="Ex: Escreva um e-mail confirmando o ingresso ou melhore o texto atual..."
+                    className="flex-1 px-2.5 py-1.5 rounded-lg text-xs border border-violet-300 dark:border-violet-500/30 bg-white dark:bg-white/[0.05] text-[#0F172A] dark:text-white outline-none focus:border-violet-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={aiComposing}
+                    onClick={handleAiCompose}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-violet-600 hover:bg-violet-700 text-white cursor-pointer disabled:opacity-50"
+                  >
+                    {aiComposing ? "Gerando..." : "Gerar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAiComposeOpen(false)}
+                    className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               {/* Seletor de Emojis no Compositor */}
               {emojiPickerOpen && (
                 <div className="px-4 py-2 border-t border-[#E2E8F0] dark:border-white/[0.08] bg-slate-50 dark:bg-[#18181C] flex items-center justify-between gap-2">
@@ -1580,6 +1650,18 @@ export default function InboxPage() {
                     }`}
                   >
                     <FileCode2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Escrever ou melhorar com IA (Groq / Gemini)"
+                    onClick={() => setAiComposeOpen((v) => !v)}
+                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                      aiComposeOpen
+                        ? "bg-violet-500/20 text-violet-500"
+                        : "hover:bg-slate-200 dark:hover:bg-white/10 hover:text-violet-500"
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"

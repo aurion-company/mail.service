@@ -70,6 +70,17 @@ export default function AdminLeadsHygienePage() {
   const [filterTier, setFilterTier] = useState<"ALL" | "HOT" | "CORPORATE" | "WARM" | "BLOCKED">("ALL");
   const [search, setSearch] = useState("");
 
+  // Diagnóstico Estratégico com IA (Failover Groq -> Gemini)
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiReport, setAiReport] = useState<{
+    resumoExecutivo: string;
+    cadenciaRecomendada: string;
+    estrategiaAbordagem: string[];
+    assuntoSugerido: string;
+    copyHtmlSugerida: string;
+  } | null>(null);
+  const [aiMeta, setAiMeta] = useState<{ provider: string; model: string; latencyMs: number } | null>(null);
+
   // Histórico salvo no PostgreSQL
   const [history, setHistory] = useState<HygieneJob[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -134,9 +145,57 @@ export default function AdminLeadsHygienePage() {
       setItems(data.items || []);
       setFilterTier("ALL");
       setSearch("");
+      setAiReport(null);
+      setAiMeta(null);
       loadHistory();
     } finally {
       setProcessing(false);
+    }
+  };
+
+  const handleGenerateAiReport = async () => {
+    if (!currentJob || items.length === 0) return;
+    setAiLoading(true);
+    try {
+      const domainCounts = new Map<string, number>();
+      for (const it of items) {
+        if (it.tier === "HOT") {
+          const dom = it.email.split("@")[1];
+          if (dom) domainCounts.set(dom, (domainCounts.get(dom) || 0) + 1);
+        }
+      }
+      const topDomains = Array.from(domainCounts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(([d, c]) => `${d} (${c})`);
+
+      const sampleLeads = items
+        .filter((i) => i.tier === "HOT")
+        .slice(0, 10)
+        .map((i) => ({ email: i.email, segment: i.segment, ...i.row }));
+
+      const res = await fetch("/api/admin/leads/ai-report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          listName: currentJob.name,
+          totalImported: currentJob.totalImported,
+          duplicatesCount: currentJob.duplicatesCount,
+          hotCount: currentJob.hotCount,
+          corporateCount: currentJob.corporateCount,
+          warmCount: currentJob.warmCount,
+          blockedCount: currentJob.blockedCount,
+          topDomains,
+          sampleLeads,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAiReport(data.report || null);
+        setAiMeta(data.aiMeta || null);
+      }
+    } finally {
+      setAiLoading(false);
     }
   };
 
@@ -203,7 +262,7 @@ export default function AdminLeadsHygienePage() {
     URL.revokeObjectURL(url);
   };
 
-  const handleSendToCampaign = () => {
+  const handleSendToCampaign = (useAiCopy = false) => {
     const hot = items.filter((i) => i.tier === "HOT");
     if (hot.length === 0) return;
     const nameKey = headers.find((h) => /nome|name/i.test(h));
@@ -216,6 +275,12 @@ export default function AdminLeadsHygienePage() {
       JSON.stringify({
         name: `Campanha — ${currentJob?.name || "Leads Quentes"}`,
         recipientsText: lines.join("\n"),
+        ...(useAiCopy && aiReport
+          ? {
+              subject: aiReport.assuntoSugerido,
+              htmlBody: aiReport.copyHtmlSugerida,
+            }
+          : {}),
       })
     );
     router.push("/admin/campaigns?prefill=hot");
@@ -419,7 +484,16 @@ export default function AdminLeadsHygienePage() {
                 </button>
                 <button
                   type="button"
-                  onClick={handleSendToCampaign}
+                  onClick={handleGenerateAiReport}
+                  disabled={aiLoading}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  <Sparkles className={`w-3.5 h-3.5 ${aiLoading ? "animate-spin" : ""}`} />
+                  {aiLoading ? "Analisando com IA..." : "Gerar Diagnóstico & Copy com IA"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSendToCampaign(false)}
                   disabled={currentJob.hotCount === 0}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#2563EB] hover:bg-[#1D4ED8] text-white shadow-sm cursor-pointer disabled:opacity-40 ml-auto"
                 >
@@ -428,6 +502,66 @@ export default function AdminLeadsHygienePage() {
                 </button>
               </div>
             </div>
+
+            {/* Card de Diagnóstico Estratégico com IA (Groq -> Gemini Failover) */}
+            {aiReport && (
+              <div className="rounded-2xl border border-violet-500/30 bg-gradient-to-br from-violet-500/[0.07] via-indigo-500/[0.04] to-transparent p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-violet-500" />
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Diagnóstico Estratégico & Copy Sugerida pela IA
+                    </h3>
+                  </div>
+                  {aiMeta && (
+                    <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-300 border border-violet-500/30">
+                      Motor online: {aiMeta.model} ({aiMeta.latencyMs}ms)
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-xs text-slate-700 dark:text-zinc-200 leading-relaxed">
+                  {aiReport.resumoExecutivo}
+                </p>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-3.5 rounded-xl bg-white/80 dark:bg-white/[0.03] border border-slate-200 dark:border-white/[0.08] space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400">
+                      Plano de Ação Recomendado
+                    </p>
+                    <ul className="space-y-1.5 text-xs text-slate-600 dark:text-zinc-300 list-disc pl-4">
+                      {(aiReport.estrategiaAbordagem || []).map((step, idx) => (
+                        <li key={idx}>{step}</li>
+                      ))}
+                    </ul>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 pt-1">
+                      <strong>Cadência ideal:</strong> {aiReport.cadenciaRecomendada}
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-white/80 dark:bg-white/[0.03] border border-slate-200 dark:border-white/[0.08] space-y-2.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-violet-600 dark:text-violet-400">
+                      Campanha Pronta Sugerida
+                    </p>
+                    <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                      Assunto: <span className="font-normal">{aiReport.assuntoSugerido}</span>
+                    </p>
+                    <div
+                      className="p-2.5 rounded-lg bg-slate-50 dark:bg-black/30 border border-slate-200 dark:border-white/10 text-xs max-h-32 overflow-y-auto"
+                      dangerouslySetInnerHTML={{ __html: aiReport.copyHtmlSugerida }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSendToCampaign(true)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-violet-600 hover:bg-violet-700 text-white cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      Usar Copy da IA + Leads Quentes na Campanha
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Tabela Filtrável de Leads */}
             <div className="rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-white/[0.02] overflow-hidden">
