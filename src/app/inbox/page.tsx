@@ -1278,12 +1278,6 @@ export default function InboxPage() {
                 </div>
               );
             })()}
-            <div className="flex items-center justify-between px-1 text-[11px] text-[#64748B]">
-              <span>{isAdmin ? "Stalwart JMAP" : "Webmail Seguro"}</span>
-              <span className="inline-flex items-center gap-1">
-                <HelpCircle className="w-3 h-3" /> Atalhos (?)
-              </span>
-            </div>
           </div>
         </aside>
 
