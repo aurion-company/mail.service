@@ -15,6 +15,12 @@ export interface WebmailPreferences {
   autoReplyEnabled: boolean;
   autoReplySubject: string;
   autoReplyBody: string;
+  groupByConversation?: boolean;
+  dateFormat?: string;
+  timeFormat?: string;
+  timezone?: string;
+  forwardEnabled?: boolean;
+  forwardTo?: string;
 }
 
 const DEFAULT_PREFS = (mailboxEmail: string): WebmailPreferences => ({
@@ -29,6 +35,12 @@ const DEFAULT_PREFS = (mailboxEmail: string): WebmailPreferences => ({
   autoReplyEnabled: false,
   autoReplySubject: "Ausência Temporária",
   autoReplyBody: "",
+  groupByConversation: false,
+  dateFormat: "DD/MM/YYYY",
+  timeFormat: "24h",
+  timezone: "America/Sao_Paulo",
+  forwardEnabled: false,
+  forwardTo: "",
 });
 
 export async function GET(req: NextRequest) {
@@ -63,6 +75,12 @@ export async function GET(req: NextRequest) {
         autoReplyEnabled: pref.autoReplyEnabled,
         autoReplySubject: pref.autoReplySubject,
         autoReplyBody: pref.autoReplyBody,
+        groupByConversation: pref.groupByConversation,
+        dateFormat: pref.dateFormat,
+        timeFormat: pref.timeFormat,
+        timezone: pref.timezone,
+        forwardEnabled: pref.forwardEnabled,
+        forwardTo: pref.forwardTo,
       },
     });
   } catch {
@@ -99,6 +117,14 @@ export async function PUT(req: NextRequest) {
     autoReplyEnabled: Boolean(body.autoReplyEnabled),
     autoReplySubject: String(body.autoReplySubject || "Ausência Temporária").slice(0, 120),
     autoReplyBody: String(body.autoReplyBody || ""),
+    groupByConversation: Boolean(body.groupByConversation),
+    dateFormat: ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"].includes(body.dateFormat)
+      ? body.dateFormat
+      : "DD/MM/YYYY",
+    timeFormat: ["24h", "12h"].includes(body.timeFormat) ? body.timeFormat : "24h",
+    timezone: String(body.timezone || "America/Sao_Paulo").slice(0, 60),
+    forwardEnabled: Boolean(body.forwardEnabled),
+    forwardTo: String(body.forwardTo || "").trim().slice(0, 180),
   };
 
   try {

@@ -33,6 +33,7 @@ export async function POST(req: NextRequest) {
   const rawName = String(body.name || "").trim().toLowerCase();
   const brandName = body.brandName ? String(body.brandName).trim() : null;
   const logoUrl = body.logoUrl ? String(body.logoUrl).trim() : null;
+  const isInternal = Boolean(body.isInternal);
 
   if (!rawName || !rawName.includes(".")) {
     return NextResponse.json({ error: "Domínio inválido" }, { status: 400 });
@@ -49,6 +50,7 @@ export async function POST(req: NextRequest) {
         name: rawName,
         brandName,
         logoUrl,
+        isInternal,
         status: "PENDING",
         routingEnabled: true,
         sendingEnabled: true,
@@ -102,28 +104,35 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   const body = await req.json();
-  const { id, brandName, logoUrl } = body;
+  const { id, brandName, logoUrl, isInternal } = body;
 
   if (!id) {
     return NextResponse.json({ error: "ID do domínio obrigatório" }, { status: 400 });
   }
 
-  const cleanBrand = brandName ? String(brandName).trim() : null;
-  const cleanLogo = logoUrl ? String(logoUrl).trim() : null;
+  const updateData: { brandName?: string | null; logoUrl?: string | null; isInternal?: boolean } = {};
+  if ("brandName" in body) {
+    updateData.brandName = brandName ? String(brandName).trim() : null;
+  }
+  if ("logoUrl" in body) {
+    updateData.logoUrl = logoUrl ? String(logoUrl).trim() : null;
+  }
+  if (typeof isInternal === "boolean") {
+    updateData.isInternal = isInternal;
+  }
 
   try {
     const updated = await prisma.domain.update({
       where: { id },
-      data: {
-        brandName: cleanBrand,
-        logoUrl: cleanLogo,
-      },
+      data: updateData,
     });
     await recordAuditLog({
-      action: "DOMAIN_BRANDING_UPDATED",
+      action: typeof isInternal === "boolean" && !("brandName" in body) && !("logoUrl" in body)
+        ? "DOMAIN_PRIVACY_UPDATED"
+        : "DOMAIN_BRANDING_UPDATED",
       entity: "domain",
       target: updated.name,
-      details: { brandName: cleanBrand, hasLogo: Boolean(cleanLogo) },
+      details: updateData,
     });
     return NextResponse.json({
       domain: {
@@ -138,8 +147,9 @@ export async function PATCH(req: NextRequest) {
     if (!dom) {
       return NextResponse.json({ error: "Domínio não encontrado" }, { status: 404 });
     }
-    dom.brandName = cleanBrand;
-    dom.logoUrl = cleanLogo;
+    if ("brandName" in updateData) dom.brandName = updateData.brandName;
+    if ("logoUrl" in updateData) dom.logoUrl = updateData.logoUrl;
+    if (typeof updateData.isInternal === "boolean") dom.isInternal = updateData.isInternal;
     return NextResponse.json({ domain: dom });
   }
 }

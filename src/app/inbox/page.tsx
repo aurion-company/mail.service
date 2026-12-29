@@ -190,6 +190,7 @@ interface MailboxItem {
   displayName: string;
   quotaMb?: number;
   usedMb?: number;
+  isInternal?: boolean;
 }
 
 function formatStorageMb(mb: number): string {
@@ -341,11 +342,13 @@ export default function InboxPage() {
       const allMailboxes: MailboxItem[] = mbxData.mailboxes || [];
       if (user?.role === "SUPER_ADMIN") {
         setIsAdmin(true);
-        setMailboxes(allMailboxes);
-        if (allMailboxes.length > 0) {
-          setActiveMailbox(allMailboxes[0].email);
-        } else if (user?.email) {
-          setActiveMailbox(user.email);
+        // Sigilo por padrão: Admin só acessa no Webmail caixas de domínios marcados como Interno/Sistema
+        const internalMailboxes = allMailboxes.filter((m) => m.isInternal === true);
+        setMailboxes(internalMailboxes);
+        if (internalMailboxes.length > 0) {
+          setActiveMailbox(internalMailboxes[0].email);
+        } else {
+          setActiveMailbox("");
         }
       } else if (user?.allowedMailboxes?.length) {
         setIsAdmin(false);
@@ -501,8 +504,36 @@ export default function InboxPage() {
     }
     return 0;
   });
-  const displayedMessages = sortedMessages;
-  const selectedMessage = displayedMessages.find((m) => m.id === selectedId) || null;
+  const normalizeThreadSubject = (subj: string) =>
+    (subj || "")
+      .replace(/^((re|fwd|enc|res|aw)\s*:\s*)+/i, "")
+      .trim()
+      .toLowerCase();
+
+  const threadCounts: Record<string, number> = {};
+  const displayedMessages = prefs.groupByConversation
+    ? (() => {
+        const seen = new Map<string, MessageItem>();
+        for (const m of sortedMessages) {
+          const key = normalizeThreadSubject(m.subject) || m.id;
+          threadCounts[key] = (threadCounts[key] || 0) + 1;
+          if (!seen.has(key)) seen.set(key, m);
+        }
+        return Array.from(seen.values());
+      })()
+    : sortedMessages;
+  const selectedMessage =
+    messages.find((m) => m.id === selectedId) ||
+    displayedMessages.find((m) => m.id === selectedId) ||
+    null;
+
+  const activeMbxInfo = mailboxes.find(
+    (m) => m.email.toLowerCase() === activeMailbox.toLowerCase()
+  );
+  const folderCounts = messages.reduce<Record<string, number>>((acc, m) => {
+    acc[m.folder] = (acc[m.folder] || 0) + 1;
+    return acc;
+  }, {});
 
   const updateMessage = async (id: string, patch: Partial<MessageItem>) => {
     await fetch("/api/v1/messages", {
@@ -1328,13 +1359,23 @@ export default function InboxPage() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <span
-                            className={`text-sm truncate ${
+                            className={`text-sm truncate flex items-center gap-1.5 ${
                               msg.unread
                                 ? "font-bold text-[#0F172A] dark:text-white"
                                 : "font-medium text-[#334155] dark:text-slate-300"
                             }`}
                           >
-                            {msg.fromName}
+                            <span className="truncate">{msg.fromName}</span>
+                            {prefs.groupByConversation &&
+                              (() => {
+                                const key = normalizeThreadSubject(msg.subject) || msg.id;
+                                const count = threadCounts[key] || 1;
+                                return count > 1 ? (
+                                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#EFF6FF] dark:bg-blue-500/20 text-[#2563EB] dark:text-blue-300 shrink-0">
+                                    {count}
+                                  </span>
+                                ) : null;
+                              })()}
                           </span>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {msg.unread && (
@@ -2659,6 +2700,12 @@ export default function InboxPage() {
         labels={labels}
         templates={templates}
         onTemplatesReload={() => loadTemplates(activeMailbox)}
+        storageInfo={{
+          usedMb: activeMbxInfo?.usedMb ?? 0,
+          quotaMb: activeMbxInfo?.quotaMb ?? 1024,
+          messageCount: messages.length,
+          folderCounts,
+        }}
       />
     </AppShell>
   );

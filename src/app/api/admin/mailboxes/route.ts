@@ -23,6 +23,7 @@ export async function GET() {
         usedMb: m.usedMb,
         mustChangePassword: m.mustChangePassword,
         domainName: m.domain.name,
+        isInternal: Boolean((m.domain as { isInternal?: boolean }).isInternal),
         createdAt: m.createdAt.toISOString(),
       })),
     });

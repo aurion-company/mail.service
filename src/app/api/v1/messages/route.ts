@@ -1,10 +1,49 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/store";
 import { prisma } from "@/lib/prisma";
+import { getServerSession } from "@/lib/auth";
 import {
   fetchStalwartJmapMessages,
   updateStalwartJmapMessage,
 } from "@/lib/stalwart";
+
+async function ensureMailboxPrivacyAccess(mailboxEmail: string): Promise<NextResponse | null> {
+  const session = await getServerSession();
+  if (!session) {
+    return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
+  }
+  const clean = mailboxEmail.trim().toLowerCase();
+  if (!clean || clean === "all") {
+    if (session.role !== "SUPER_ADMIN") {
+      return NextResponse.json({ error: "Acesso negado." }, { status: 403 });
+    }
+    return null;
+  }
+  if (session.role === "SUPER_ADMIN") {
+    const domainName = clean.split("@")[1];
+    if (!domainName) return null;
+    try {
+      const dom = await prisma.domain.findUnique({ where: { name: domainName } });
+      if (dom && !(dom as { isInternal?: boolean }).isInternal) {
+        return NextResponse.json(
+          {
+            error:
+              "Sigilo do cliente: este domínio não está marcado como Interno/Sistema.",
+          },
+          { status: 403 }
+        );
+      }
+    } catch {
+      // ignora se o schema local ainda não tiver a coluna
+    }
+    return null;
+  }
+  const allowed = (session.allowedMailboxes || []).map((e) => e.toLowerCase());
+  if (!allowed.includes(clean)) {
+    return NextResponse.json({ error: "Acesso negado a esta caixa." }, { status: 403 });
+  }
+  return null;
+}
 
 function formatTimeLabel(date: Date): string {
   const now = new Date();
@@ -24,6 +63,9 @@ export async function GET(req: NextRequest) {
   const folder = searchParams.get("folder") || "inbox";
   const label = searchParams.get("label") || "";
   const q = (searchParams.get("q") || "").toLowerCase();
+
+  const accessError = await ensureMailboxPrivacyAccess(mailbox);
+  if (accessError) return accessError;
 
   try {
     // 1. Busca mensagens ao vivo direto do Stalwart via JMAP (Entrada, Spam, Lixeira, etc.)
@@ -142,6 +184,18 @@ export async function PATCH(req: NextRequest) {
 
   if (!id) {
     return NextResponse.json({ error: "ID obrigatório" }, { status: 400 });
+  }
+
+  try {
+    const existing = !String(id).startsWith("jmap_")
+      ? await prisma.webmailMessage.findUnique({ where: { id }, select: { mailbox: true } })
+      : null;
+    if (existing?.mailbox) {
+      const accessError = await ensureMailboxPrivacyAccess(existing.mailbox);
+      if (accessError) return accessError;
+    }
+  } catch {
+    // segue fluxo
   }
 
   // Se for mensagem ao vivo do Stalwart JMAP, atualiza direto no Stalwart!

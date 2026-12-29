@@ -26,6 +26,7 @@ model Domain {
   name            String    @unique
   brandName       String?
   logoUrl         String?   @db.Text
+  isInternal      Boolean   @default(false) // true = acessível no Webmail Admin; false = sigilo do cliente
   status          String    @default("PENDING") // ACTIVE, PENDING, ERROR
   routingEnabled  Boolean   @default(true)
   sendingEnabled  Boolean   @default(true)
@@ -183,10 +184,16 @@ model MailboxPreference {
   defaultFont      String   @default("Inter")
   signatureEnabled Boolean  @default(false)
   signatureHtml    String   @default("") @db.Text
-  autoReplyEnabled Boolean  @default(false)
-  autoReplySubject String   @default("Ausência Temporária")
-  autoReplyBody    String   @default("") @db.Text
-  updatedAt        DateTime @updatedAt
+  autoReplyEnabled    Boolean  @default(false)
+  autoReplySubject    String   @default("Ausência Temporária")
+  autoReplyBody       String   @default("") @db.Text
+  groupByConversation Boolean  @default(false)
+  dateFormat          String   @default("DD/MM/YYYY")
+  timeFormat          String   @default("24h")
+  timezone            String   @default("America/Sao_Paulo")
+  forwardEnabled      Boolean  @default(false)
+  forwardTo           String   @default("")
+  updatedAt           DateTime @updatedAt
 }
 
 model EmailTemplate {

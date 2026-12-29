@@ -5,6 +5,7 @@ export interface DomainRecord {
   name: string;
   brandName?: string | null;
   logoUrl?: string | null;
+  isInternal?: boolean;
   status: "ACTIVE" | "PENDING" | "ERROR";
   routingEnabled: boolean;
   sendingEnabled: boolean;

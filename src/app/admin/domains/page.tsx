@@ -18,6 +18,8 @@ import {
   KeyRound,
   Image as ImageIcon,
   Upload,
+  ShieldCheck,
+  Lock,
 } from "lucide-react";
 
 interface DomainItem {
@@ -25,6 +27,7 @@ interface DomainItem {
   name: string;
   brandName?: string | null;
   logoUrl?: string | null;
+  isInternal?: boolean;
   status: "ACTIVE" | "PENDING" | "ERROR";
   routingEnabled: boolean;
   sendingEnabled: boolean;
@@ -62,7 +65,26 @@ export default function DomainsPage() {
   const [editBrandName, setEditBrandName] = useState("");
   const [editLogoUrl, setEditLogoUrl] = useState("");
   const [savingBrand, setSavingBrand] = useState(false);
+  const [togglingPrivacyId, setTogglingPrivacyId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const handleToggleInternal = async (dom: DomainItem) => {
+    const next = !dom.isInternal;
+    setTogglingPrivacyId(dom.id);
+    try {
+      const res = await fetch("/api/admin/domains", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: dom.id, isInternal: next }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setDomains((prev) => prev.map((d) => (d.id === dom.id ? data.domain : d)));
+      }
+    } finally {
+      setTogglingPrivacyId(null);
+    }
+  };
 
   const handleFileToDataUrl = (
     file: File | undefined,
@@ -396,6 +418,25 @@ export default function DomainsPage() {
                             Envio Habilitado
                           </span>
                         )}
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            dom.isInternal
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
+                          }`}
+                        >
+                          {dom.isInternal ? (
+                            <>
+                              <ShieldCheck className="w-3 h-3" />
+                              Interno (Admin)
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="w-3 h-3" />
+                              Cliente (Sigilo)
+                            </>
+                          )}
+                        </span>
                       </div>
                       <p className="text-xs text-[#64748B] mt-0.5">
                         Última verificação: {new Date(dom.lastCheckedAt).toLocaleString("pt-BR")}
@@ -404,6 +445,31 @@ export default function DomainsPage() {
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      onClick={() => handleToggleInternal(dom)}
+                      disabled={togglingPrivacyId === dom.id}
+                      title={
+                        dom.isInternal
+                          ? "Clique para ocultar este domínio do Webmail Admin (sigilo do cliente)"
+                          : "Clique para marcar como domínio Interno/Sistema (visível no seu Webmail)"
+                      }
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                        dom.isInternal
+                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20"
+                          : "border-[#E2E8F0] dark:border-slate-700 text-[#475569] dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      }`}
+                    >
+                      {dom.isInternal ? (
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5" />
+                      )}
+                      {togglingPrivacyId === dom.id
+                        ? "Salvando..."
+                        : dom.isInternal
+                        ? "Acesso Admin: ON"
+                        : "Sigilo: ON"}
+                    </button>
                     <button
                       onClick={() => {
                         setBrandModalDomain(dom);
