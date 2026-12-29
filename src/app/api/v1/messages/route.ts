@@ -23,12 +23,18 @@ async function ensureMailboxPrivacyAccess(mailboxEmail: string): Promise<NextRes
     const domainName = clean.split("@")[1];
     if (!domainName) return null;
     try {
-      const dom = await prisma.domain.findUnique({ where: { name: domainName } });
-      if (dom && !(dom as { isInternal?: boolean }).isInternal) {
+      const [dom, mbx] = await Promise.all([
+        prisma.domain.findUnique({ where: { name: domainName } }),
+        prisma.mailbox.findUnique({ where: { email: clean }, select: { role: true } }),
+      ]);
+      const isInternal = Boolean((dom as { isInternal?: boolean } | null)?.isInternal);
+      const isPayingClient = mbx?.role === "PAYING_CLIENT";
+      // Sigilo do cliente pagante: bloqueia se for PAYING_CLIENT e o domínio não for interno
+      if (isPayingClient && !isInternal) {
         return NextResponse.json(
           {
             error:
-              "Sigilo do cliente: este domínio não está marcado como Interno/Sistema.",
+              "Sigilo do cliente pagante: esta caixa está oculta do Webmail Admin.",
           },
           { status: 403 }
         );

@@ -84,6 +84,8 @@ export default function MailboxesPage() {
   const [mailboxes, setMailboxes] = useState<MailboxItem[]>([]);
   const [domains, setDomains] = useState<DomainOption[]>([]);
   const [search, setSearch] = useState("");
+  const [domainFilter, setDomainFilter] = useState<string>("all");
+  const [roleFilter, setRoleFilter] = useState<string>("all");
 
   // Modal Criar
   const [createOpen, setCreateOpen] = useState(false);
@@ -161,11 +163,26 @@ export default function MailboxesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const filtered = mailboxes.filter(
-    (m) =>
-      m.email.toLowerCase().includes(search.toLowerCase()) ||
-      m.displayName.toLowerCase().includes(search.toLowerCase())
-  );
+  const availableDomainNames = Array.from(
+    new Set(
+      [...domains.map((d) => d.name), ...mailboxes.map((m) => m.domainName || m.email.split("@")[1])]
+        .filter(Boolean)
+    )
+  ).sort();
+
+  const filtered = mailboxes.filter((m) => {
+    const dom = m.domainName || m.email.split("@")[1];
+    if (domainFilter !== "all" && dom !== domainFilter) return false;
+    if (roleFilter !== "all" && m.role !== roleFilter) return false;
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      return (
+        m.email.toLowerCase().includes(q) ||
+        m.displayName.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
 
   const handleGenerateCreatePass = () => {
     const pwd = generateSecurePassword(14);
@@ -345,7 +362,30 @@ export default function MailboxesPage() {
               Crie e gerencie contas pessoais, de equipe e de sistema com cota de espaço e acesso SSO.
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={domainFilter}
+              onChange={(e) => setDomainFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-[#0F172A] text-xs font-medium text-[#0F172A] dark:text-slate-200 outline-none focus:border-[#2563EB] cursor-pointer"
+            >
+              <option value="all">Todos os domínios</option>
+              {availableDomainNames.map((dom) => (
+                <option key={dom} value={dom}>
+                  {dom}
+                </option>
+              ))}
+            </select>
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-[#0F172A] text-xs font-medium text-[#0F172A] dark:text-slate-200 outline-none focus:border-[#2563EB] cursor-pointer"
+            >
+              <option value="all">Todas as funções</option>
+              <option value="SYSTEM">Do Sistema</option>
+              <option value="AURION">Aurion</option>
+              <option value="USER">Usuário</option>
+              <option value="PAYING_CLIENT">Cliente Pagante</option>
+            </select>
             <div className="relative">
               <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
               <input

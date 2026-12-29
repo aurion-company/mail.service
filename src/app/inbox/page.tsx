@@ -188,6 +188,8 @@ interface MailboxItem {
   id: string;
   email: string;
   displayName: string;
+  role?: string;
+  domainName?: string;
   quotaMb?: number;
   usedMb?: number;
   isInternal?: boolean;
@@ -230,6 +232,7 @@ const FOLDERS = [
 
 export default function InboxPage() {
   const [mailboxes, setMailboxes] = useState<MailboxItem[]>([]);
+  const [selectedDomainFilter, setSelectedDomainFilter] = useState<string>("all");
   const [activeMailbox, setActiveMailbox] = useState<string>("");
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [activeFolder, setActiveFolder] = useState<string>("inbox");
@@ -342,13 +345,15 @@ export default function InboxPage() {
       const allMailboxes: MailboxItem[] = mbxData.mailboxes || [];
       if (user?.role === "SUPER_ADMIN") {
         setIsAdmin(true);
-        // Sigilo por padrão: Admin só acessa no Webmail caixas de domínios marcados como Interno/Sistema
-        const internalMailboxes = allMailboxes.filter((m) => m.isInternal === true);
-        setMailboxes(internalMailboxes);
-        if (internalMailboxes.length > 0) {
-          setActiveMailbox(internalMailboxes[0].email);
-        } else {
-          setActiveMailbox("");
+        // Sigilo: oculta caixas marcadas como PAYING_CLIENT (salvo se o domínio estiver marcado como Interno)
+        const visibleMailboxes = allMailboxes.filter(
+          (m) => m.role !== "PAYING_CLIENT" || m.isInternal === true
+        );
+        setMailboxes(visibleMailboxes);
+        if (visibleMailboxes.length > 0) {
+          setActiveMailbox(visibleMailboxes[0].email);
+        } else if (user?.email) {
+          setActiveMailbox(user.email);
         }
       } else if (user?.allowedMailboxes?.length) {
         setIsAdmin(false);
@@ -1020,24 +1025,75 @@ export default function InboxPage() {
       rightSlot={
         <div className="flex items-center gap-2">
           {isAdmin ? (
-            <div className="relative flex items-center">
-              <select
-                value={activeMailbox}
-                onChange={(e) => setActiveMailbox(e.target.value)}
-                className="appearance-none bg-slate-100 dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-lg pl-3 pr-8 py-1.5 text-xs font-medium text-[#0F172A] dark:text-slate-100 outline-none focus:border-[#2563EB] cursor-pointer"
-              >
-                {mailboxes.length > 0 ? (
-                  mailboxes.map((m) => (
-                    <option key={m.id} value={m.email}>
-                      {m.email}
-                    </option>
-                  ))
-                ) : (
-                  <option value="admin@gestaocomercial360.com.br">admin@gestaocomercial360.com.br</option>
-                )}
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-[#64748B] absolute right-2.5 pointer-events-none" />
-            </div>
+            (() => {
+              const availableDomains = Array.from(
+                new Set(
+                  mailboxes
+                    .map((m) => m.domainName || m.email.split("@")[1])
+                    .filter(Boolean)
+                )
+              );
+              const cascadedMailboxes =
+                selectedDomainFilter === "all"
+                  ? mailboxes
+                  : mailboxes.filter(
+                      (m) => (m.domainName || m.email.split("@")[1]) === selectedDomainFilter
+                    );
+              return (
+                <div className="flex items-center gap-1.5">
+                  {availableDomains.length > 1 && (
+                    <div className="relative flex items-center">
+                      <select
+                        value={selectedDomainFilter}
+                        onChange={(e) => {
+                          const nextDom = e.target.value;
+                          setSelectedDomainFilter(nextDom);
+                          const list =
+                            nextDom === "all"
+                              ? mailboxes
+                              : mailboxes.filter(
+                                  (m) => (m.domainName || m.email.split("@")[1]) === nextDom
+                                );
+                          if (list.length > 0 && !list.some((m) => m.email === activeMailbox)) {
+                            setActiveMailbox(list[0].email);
+                          }
+                        }}
+                        title="Filtrar por domínio"
+                        className="appearance-none bg-slate-100 dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-lg pl-2.5 pr-7 py-1.5 text-xs font-medium text-[#0F172A] dark:text-slate-100 outline-none focus:border-[#2563EB] cursor-pointer"
+                      >
+                        <option value="all">Todos domínios</option>
+                        {availableDomains.map((dom) => (
+                          <option key={dom} value={dom}>
+                            {dom}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="w-3.5 h-3.5 text-[#64748B] absolute right-2 pointer-events-none" />
+                    </div>
+                  )}
+                  <div className="relative flex items-center">
+                    <select
+                      value={activeMailbox}
+                      onChange={(e) => setActiveMailbox(e.target.value)}
+                      className="appearance-none bg-slate-100 dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 rounded-lg pl-3 pr-8 py-1.5 text-xs font-medium text-[#0F172A] dark:text-slate-100 outline-none focus:border-[#2563EB] cursor-pointer"
+                    >
+                      {cascadedMailboxes.length > 0 ? (
+                        cascadedMailboxes.map((m) => (
+                          <option key={m.id} value={m.email}>
+                            {m.email}
+                          </option>
+                        ))
+                      ) : (
+                        <option value="admin@gestaocomercial360.com.br">
+                          admin@gestaocomercial360.com.br
+                        </option>
+                      )}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-[#64748B] absolute right-2.5 pointer-events-none" />
+                  </div>
+                </div>
+              );
+            })()
           ) : (
             <span className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 text-xs font-medium text-[#0F172A] dark:text-slate-100">
               {activeMailbox}
