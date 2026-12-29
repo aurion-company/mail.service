@@ -178,7 +178,13 @@ interface MessageItem {
   unread: boolean;
   starred: boolean;
   hasAttachments: boolean;
-  attachments?: { name: string; size: string; type: string }[];
+  attachments?: {
+    name: string;
+    size: string;
+    type: string;
+    blobId?: string;
+    accountId?: string;
+  }[];
   reactions?: Record<string, number>;
   receivedAt: string;
   timeLabel: string;
@@ -1910,20 +1916,51 @@ export default function InboxPage() {
                         Anexos ({selectedMessage.attachments.length})
                       </p>
                       <div className="flex flex-wrap gap-2.5">
-                        {selectedMessage.attachments.map((att) => (
-                          <div
-                            key={att.name}
-                            className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 hover:border-[#2563EB] transition-colors cursor-pointer"
-                          >
-                            <FileText className="w-4 h-4 text-[#2563EB]" />
-                            <div>
-                              <p className="text-xs font-medium text-[#0F172A] dark:text-slate-100">
-                                {att.name}
-                              </p>
-                              <p className="text-[10px] text-[#64748B]">{att.size}</p>
+                        {selectedMessage.attachments.map((att, idx) => {
+                          const canDownload = Boolean(att.blobId && att.accountId);
+                          const downloadUrl = canDownload
+                            ? `/api/v1/attachments?accountId=${encodeURIComponent(
+                                att.accountId!
+                              )}&blobId=${encodeURIComponent(
+                                att.blobId!
+                              )}&name=${encodeURIComponent(att.name)}&type=${encodeURIComponent(
+                                att.type || "application/octet-stream"
+                              )}&mailbox=${encodeURIComponent(selectedMessage.mailbox)}`
+                            : undefined;
+                          return canDownload ? (
+                            <a
+                              key={`${att.name}-${idx}`}
+                              href={downloadUrl}
+                              download={att.name}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="group flex items-center gap-2.5 px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 hover:border-[#2563EB] transition-colors cursor-pointer"
+                            >
+                              <FileText className="w-4 h-4 text-[#2563EB] shrink-0" />
+                              <div>
+                                <p className="text-xs font-medium text-[#0F172A] dark:text-slate-100">
+                                  {att.name}
+                                </p>
+                                <p className="text-[10px] text-[#64748B]">{att.size}</p>
+                              </div>
+                              <Download className="w-3.5 h-3.5 text-[#64748B] group-hover:text-[#2563EB] ml-1 shrink-0" />
+                            </a>
+                          ) : (
+                            <div
+                              key={`${att.name}-${idx}`}
+                              title="Anexo indisponível para download direto"
+                              className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 opacity-75"
+                            >
+                              <FileText className="w-4 h-4 text-[#64748B] shrink-0" />
+                              <div>
+                                <p className="text-xs font-medium text-[#0F172A] dark:text-slate-100">
+                                  {att.name}
+                                </p>
+                                <p className="text-[10px] text-[#64748B]">{att.size}</p>
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   )}

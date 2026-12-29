@@ -463,7 +463,13 @@ export interface LiveJmapMessage {
   unread: boolean;
   starred: boolean;
   hasAttachments: boolean;
-  attachments?: { name: string; size: string; type: string }[];
+  attachments?: {
+    name: string;
+    size: string;
+    type: string;
+    blobId?: string;
+    accountId?: string;
+  }[];
   receivedAt: string;
 }
 
@@ -579,7 +585,13 @@ export async function fetchStalwartJmapMessages(
       htmlBody = `<p>${String(em.preview || "")}</p>`;
     }
 
-    const rawAtts = (em.attachments as Array<{ name?: string; size?: number; type?: string }>) || [];
+    const rawAtts =
+      (em.attachments as Array<{
+        name?: string;
+        size?: number;
+        type?: string;
+        blobId?: string;
+      }>) || [];
     const attachments = rawAtts.map((a) => {
       const bytes = Number(a.size || 0);
       const size =
@@ -590,6 +602,8 @@ export async function fetchStalwartJmapMessages(
         name: a.name || "anexo",
         size,
         type: a.type || "application/octet-stream",
+        blobId: a.blobId ? String(a.blobId) : undefined,
+        accountId,
       };
     });
 
@@ -611,6 +625,51 @@ export async function fetchStalwartJmapMessages(
       receivedAt: String(em.receivedAt || new Date().toISOString()),
     };
   });
+}
+
+export async function downloadStalwartJmapBlob(params: {
+  accountId: string;
+  blobId: string;
+  name: string;
+  type: string;
+}): Promise<Response | null> {
+  const authHeader = getStalwartAuthHeader();
+  if (!authHeader) return null;
+
+  const primaryUrl = getStalwartBaseUrl();
+  const fallbackHost = (process.env.STALWART_HOST || process.env.VPS_PUBLIC_IP || "46.224.103.31").trim();
+  const fallbackUrl = `http://${fallbackHost}:8081`;
+  const mailHostname = (process.env.VPS_MAIL_HOSTNAME || "stalwart.gestaocomercial360.com.br").trim();
+
+  const path = `/jmap/download/${encodeURIComponent(params.accountId)}/${encodeURIComponent(
+    params.blobId
+  )}/${encodeURIComponent(params.name || "anexo")}?accept=${encodeURIComponent(
+    params.type || "application/octet-stream"
+  )}`;
+
+  const attempts: { url: string; headers?: Record<string, string> }[] = [
+    { url: `${primaryUrl}${path}` },
+  ];
+  if (primaryUrl !== fallbackUrl) {
+    attempts.push({ url: `${fallbackUrl}${path}`, headers: { Host: mailHostname } });
+  }
+
+  for (const attempt of attempts) {
+    try {
+      const res = await fetch(attempt.url, {
+        headers: {
+          Authorization: authHeader,
+          ...(attempt.headers || {}),
+        },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (res.ok) return res;
+      if (res.status < 500) break;
+    } catch {
+      // tenta próximo endpoint
+    }
+  }
+  return null;
 }
 
 export async function updateStalwartJmapMessage(
