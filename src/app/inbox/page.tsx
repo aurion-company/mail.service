@@ -21,8 +21,18 @@ import {
   Trash2,
   Tag,
   Reply,
+  ReplyAll,
   Forward,
   MailOpen,
+  MoreHorizontal,
+  Flag,
+  Ban,
+  Printer,
+  Download,
+  Copy,
+  Code2,
+  FolderInput,
+  Filter,
   Paperclip,
   X,
   Minimize2,
@@ -62,6 +72,96 @@ function detectPhishingRisk(msg: { subject: string; fromEmail: string; htmlBody:
     return "Esta mensagem contém um link para um domínio de alto risco. Verifique o remetente antes de clicar.";
   }
   return null;
+}
+
+function EmailBodyViewer({ html }: { html: string }) {
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(220);
+
+  const isRichHtml = /<(table|html|head|body|style)\b|bgcolor\s*=|background(-color)?\s*:/i.test(
+    html || ""
+  );
+
+  const wrappedDoc = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<base target="_blank" />
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #ffffff;
+    color: #0f172a;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .email-root {
+    padding: 16px 20px;
+    box-sizing: border-box;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  img { max-width: 100% !important; height: auto !important; }
+  table { max-width: 100% !important; }
+  a { color: #2563eb; }
+</style>
+</head>
+<body><div class="email-root">${html || ""}</div></body>
+</html>`;
+
+  const syncHeight = () => {
+    const el = iframeRef.current;
+    if (!el) return;
+    try {
+      const doc = el.contentDocument || el.contentWindow?.document;
+      if (!doc) return;
+      const measured = Math.max(
+        doc.body?.scrollHeight || 0,
+        doc.documentElement?.scrollHeight || 0
+      );
+      if (measured > 0) setHeight(measured + 8);
+    } catch {
+      // ignore cross-origin restrictions
+    }
+  };
+
+  useEffect(() => {
+    const t1 = setTimeout(syncHeight, 60);
+    const t2 = setTimeout(syncHeight, 350);
+    const t3 = setTimeout(syncHeight, 1000);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, [html]);
+
+  if (!isRichHtml) {
+    return (
+      <div
+        className="prose prose-sm dark:prose-invert max-w-none w-full overflow-x-auto break-words text-[#334155] dark:text-slate-300 leading-relaxed space-y-3 [&_img]:max-w-full [&_img]:h-auto [&_table]:max-w-full"
+        dangerouslySetInnerHTML={{ __html: html || "" }}
+      />
+    );
+  }
+
+  return (
+    <div className="w-full rounded-xl overflow-hidden bg-white border border-[#E2E8F0] dark:border-slate-700/60 shadow-xs">
+      <iframe
+        ref={iframeRef}
+        title="Conteúdo do e-mail"
+        srcDoc={wrappedDoc}
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+        onLoad={syncHeight}
+        style={{ width: "100%", height: `${height}px`, border: 0, display: "block" }}
+      />
+    </div>
+  );
 }
 
 interface MessageItem {
@@ -173,6 +273,25 @@ export default function InboxPage() {
   const [aiInstruction, setAiInstruction] = useState("");
   const [aiComposing, setAiComposing] = useState(false);
   const [reactionBarOpen, setReactionBarOpen] = useState(false);
+  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
+  const [moveMenuOpen, setMoveMenuOpen] = useState(false);
+  const [labelMenuOpen, setLabelMenuOpen] = useState(false);
+  const [snoozeMenuOpen, setSnoozeMenuOpen] = useState(false);
+  const [ruleModalOpen, setRuleModalOpen] = useState(false);
+  const [ruleName, setRuleName] = useState("");
+  const [ruleMatchFrom, setRuleMatchFrom] = useState("");
+  const [ruleAction, setRuleAction] = useState<"archive" | "markRead" | "star" | "delete">("archive");
+  const [savingRule, setSavingRule] = useState(false);
+  const [undoAction, setUndoAction] = useState<{
+    messageId: string;
+    previousFolder: string;
+    label: string;
+  } | null>(null);
+  const undoActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toolbarMenusRef = useRef<HTMLDivElement>(null);
+  const [sourceModalOpen, setSourceModalOpen] = useState(false);
+  const [actionToast, setActionToast] = useState<string | null>(null);
+  const moreActionsRef = useRef<HTMLDivElement>(null);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
   const [savingTemplateName, setSavingTemplateName] = useState("");
   const [sending, setSending] = useState(false);
@@ -652,6 +771,196 @@ export default function InboxPage() {
     }, 30);
   };
 
+  const showActionToast = (text: string) => {
+    setActionToast(text);
+    setTimeout(() => {
+      setActionToast((prev) => (prev === text ? null : prev));
+    }, 3500);
+  };
+
+  useEffect(() => {
+    if (!moreActionsOpen && !moveMenuOpen && !labelMenuOpen && !snoozeMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (toolbarMenusRef.current && !toolbarMenusRef.current.contains(e.target as Node)) {
+        setMoreActionsOpen(false);
+        setMoveMenuOpen(false);
+        setLabelMenuOpen(false);
+        setSnoozeMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [moreActionsOpen, moveMenuOpen, labelMenuOpen, snoozeMenuOpen]);
+
+  const moveWithUndo = async (msg: MessageItem, targetFolder: string, label: string) => {
+    const previousFolder = msg.folder;
+    if (previousFolder === targetFolder) return;
+    setMoveMenuOpen(false);
+    setSnoozeMenuOpen(false);
+    setMoreActionsOpen(false);
+    await updateMessage(msg.id, { folder: targetFolder });
+    if (undoActionTimerRef.current) clearTimeout(undoActionTimerRef.current);
+    setUndoAction({ messageId: msg.id, previousFolder, label });
+    undoActionTimerRef.current = setTimeout(() => {
+      setUndoAction(null);
+    }, 7000);
+  };
+
+  const handleUndoAction = async () => {
+    if (!undoAction) return;
+    if (undoActionTimerRef.current) clearTimeout(undoActionTimerRef.current);
+    const { messageId, previousFolder } = undoAction;
+    setUndoAction(null);
+    await updateMessage(messageId, { folder: previousFolder });
+    showActionToast("Ação desfeita.");
+  };
+
+  const handleToggleMessageLabel = async (msg: MessageItem, labelName: string) => {
+    const current = msg.labels || [];
+    const exists = current.includes(labelName);
+    const next = exists ? current.filter((l) => l !== labelName) : [...current, labelName];
+    await updateMessage(msg.id, { labels: next });
+    showActionToast(
+      exists ? `Etiqueta "${labelName}" removida.` : `Etiqueta "${labelName}" aplicada.`
+    );
+  };
+
+  const openRuleModal = (msg: MessageItem) => {
+    setMoreActionsOpen(false);
+    setRuleName(`Regra: ${msg.fromName || msg.fromEmail}`);
+    setRuleMatchFrom(msg.fromEmail);
+    setRuleAction("archive");
+    setRuleModalOpen(true);
+  };
+
+  const handleSaveQuickRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ruleName.trim() || !ruleMatchFrom.trim()) return;
+    setSavingRule(true);
+    try {
+      const res = await fetch("/api/v1/filters", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mailboxEmail: activeMailbox || selectedMessage?.mailbox,
+          name: ruleName.trim(),
+          matchFrom: ruleMatchFrom.trim(),
+          actionArchive: ruleAction === "archive",
+          actionMarkRead: ruleAction === "markRead",
+          actionStar: ruleAction === "star",
+          actionDelete: ruleAction === "delete",
+        }),
+      });
+      if (res.ok) {
+        setRuleModalOpen(false);
+        showActionToast(`Regra criada para ${ruleMatchFrom.trim()}.`);
+      } else {
+        showActionToast("Não foi possível criar a regra.");
+      }
+    } finally {
+      setSavingRule(false);
+    }
+  };
+
+  const openReplyAll = (msg: MessageItem) => {
+    const others = (msg.toEmail || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(
+        (s) =>
+          s &&
+          s.toLowerCase() !== activeMailbox.toLowerCase() &&
+          s.toLowerCase() !== msg.fromEmail.toLowerCase()
+      );
+    setComposeTo(msg.fromEmail);
+    setComposeCc(others.join(", "));
+    setShowCc(others.length > 0);
+    setComposeSubject(msg.subject.startsWith("Re:") ? msg.subject : `Re: ${msg.subject}`);
+    const quoted = `<br/><br/><div style="color:#64748B;border-left:2px solid #cbd5e1;padding-left:10px;">Em ${msg.timeLabel}, ${msg.fromName} escreveu:<br/>${msg.preview}</div>`;
+    setComposeBody(quoted);
+    setComposeError(null);
+    setComposeOpen(true);
+    setComposeMinimized(false);
+    setTimeout(() => {
+      if (editorRef.current) editorRef.current.innerHTML = quoted;
+    }, 30);
+  };
+
+  const handleReportPhishing = async (msg: MessageItem) => {
+    setMoreActionsOpen(false);
+    await updateMessage(msg.id, { folder: "spam" });
+    showActionToast(`Mensagem de ${msg.fromEmail} denunciada como phishing e movida para Spam.`);
+  };
+
+  const handleBlockSender = async (msg: MessageItem) => {
+    setMoreActionsOpen(false);
+    try {
+      await fetch("/api/v1/filters", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mailboxEmail: activeMailbox || msg.mailbox,
+          name: `Bloqueado: ${msg.fromEmail}`,
+          matchFrom: msg.fromEmail,
+          actionDelete: true,
+        }),
+      });
+    } catch {
+      // mesmo se o filtro falhar, move esta mensagem para Spam
+    }
+    await updateMessage(msg.id, { folder: "spam" });
+    showActionToast(`Remetente ${msg.fromEmail} bloqueado e movido para Spam.`);
+  };
+
+  const handlePrintMessage = (msg: MessageItem) => {
+    setMoreActionsOpen(false);
+    const win = window.open("", "_blank", "width=820,height=700");
+    if (!win) {
+      showActionToast("Pop-up bloqueado pelo navegador. Permita pop-ups para imprimir.");
+      return;
+    }
+    const safeSubject = msg.subject.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const safeFrom = `${msg.fromName} &lt;${msg.fromEmail}&gt;`;
+    win.document.write(`<!doctype html><html><head><meta charset="utf-8"/><title>${safeSubject}</title>
+      <style>body{font-family:Inter,Arial,sans-serif;color:#0f172a;padding:32px;max-width:780px;margin:0 auto}
+      .hdr{border-bottom:1px solid #cbd5e1;padding-bottom:16px;margin-bottom:24px}
+      h1{font-size:20px;margin:0 0 8px}p.meta{margin:2px 0;font-size:12px;color:#475569}</style></head>
+      <body><div class="hdr"><h1>${safeSubject}</h1>
+      <p class="meta"><strong>De:</strong> ${safeFrom}</p>
+      <p class="meta"><strong>Para:</strong> ${msg.toEmail}</p>
+      <p class="meta"><strong>Data:</strong> ${msg.receivedAt}</p></div>
+      <div>${msg.htmlBody}</div></body></html>`);
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 250);
+  };
+
+  const handleDownloadEml = (msg: MessageItem) => {
+    setMoreActionsOpen(false);
+    const dateHdr = new Date(msg.receivedAt).toUTCString();
+    const eml = [
+      `From: "${msg.fromName.replace(/"/g, "")}" <${msg.fromEmail}>`,
+      `To: ${msg.toEmail}`,
+      `Subject: ${msg.subject}`,
+      `Date: ${dateHdr}`,
+      `MIME-Version: 1.0`,
+      `Content-Type: text/html; charset="UTF-8"`,
+      ``,
+      msg.htmlBody,
+    ].join("\r\n");
+    const blob = new Blob([eml], { type: "message/rfc822;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const safeName = msg.subject.replace(/[^a-zA-Z0-9-_]+/g, "_").slice(0, 48) || "email";
+    a.href = url;
+    a.download = `${safeName}.eml`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showActionToast(`Arquivo ${safeName}.eml baixado.`);
+  };
+
   const initials = (name: string) =>
     name
       .split(" ")
@@ -1071,6 +1380,13 @@ export default function InboxPage() {
                     Responder
                   </button>
                   <button
+                    onClick={() => openReplyAll(selectedMessage)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#475569] hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <ReplyAll className="w-3.5 h-3.5" />
+                    Responder a todos
+                  </button>
+                  <button
                     onClick={() => {
                       setComposeTo("");
                       setComposeSubject(`Fwd: ${selectedMessage.subject}`);
@@ -1088,32 +1404,294 @@ export default function InboxPage() {
                     <Forward className="w-3.5 h-3.5" />
                     Encaminhar
                   </button>
-                  <button
-                    onClick={() => updateMessage(selectedMessage.id, { folder: "spam" })}
-                    className="p-1.5 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                    title="Marcar como Spam"
-                  >
-                    <AlertOctagon className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => updateMessage(selectedMessage.id, { folder: "trash" })}
-                    className="p-1.5 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                    title="Excluir"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => updateMessage(selectedMessage.id, { unread: true })}
-                    className="p-1.5 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                    title="Marcar como não lido"
-                  >
-                    <MailOpen className="w-4 h-4" />
-                  </button>
+                  <span className="h-4 w-px bg-[#E2E8F0] dark:bg-slate-700 mx-0.5" />
+                  <div className="flex items-center gap-0.5" ref={toolbarMenusRef}>
+                    <button
+                      onClick={() => moveWithUndo(selectedMessage, "archived", "Mensagem arquivada")}
+                      className="p-1.5 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      title="Arquivar"
+                    >
+                      <Archive className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => moveWithUndo(selectedMessage, "spam", "Movida para Spam")}
+                      className="p-1.5 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      title="Marcar como Spam"
+                    >
+                      <AlertOctagon className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => moveWithUndo(selectedMessage, "trash", "Movida para a Lixeira")}
+                      className="p-1.5 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      title="Excluir"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => updateMessage(selectedMessage.id, { unread: !selectedMessage.unread })}
+                      className="p-1.5 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      title={selectedMessage.unread ? "Marcar como lido" : "Marcar como não lido"}
+                    >
+                      <MailOpen className="w-4 h-4" />
+                    </button>
+
+                    {/* Adiar (Snooze) */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSnoozeMenuOpen((v) => !v);
+                          setLabelMenuOpen(false);
+                          setMoveMenuOpen(false);
+                          setMoreActionsOpen(false);
+                        }}
+                        className="p-1.5 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                        title="Adiar (Snooze)"
+                      >
+                        <Clock className="w-4 h-4" />
+                      </button>
+                      {snoozeMenuOpen && (
+                        <div className="absolute left-0 top-full mt-1 w-48 bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-white/10 rounded-xl shadow-2xl py-1.5 z-40 text-xs">
+                          <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                            Adiar mensagem
+                          </p>
+                          {[
+                            { label: "Mais tarde hoje (+3h)", desc: "Hoje" },
+                            { label: "Amanhã às 09:00", desc: "Amanhã" },
+                            { label: "Próxima segunda às 09:00", desc: "Próx. semana" },
+                          ].map((preset) => (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() =>
+                                moveWithUndo(selectedMessage, "snoozed", `Adiada (${preset.desc})`)
+                              }
+                              className="w-full px-3 py-2 flex items-center justify-between text-[#334155] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                            >
+                              <span>{preset.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Categorizar (Etiquetas) */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLabelMenuOpen((v) => !v);
+                          setMoveMenuOpen(false);
+                          setSnoozeMenuOpen(false);
+                          setMoreActionsOpen(false);
+                        }}
+                        className="p-1.5 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                        title="Categorizar (Etiquetas)"
+                      >
+                        <Tag className="w-4 h-4" />
+                      </button>
+                      {labelMenuOpen && (
+                        <div className="absolute left-0 top-full mt-1 w-52 bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-white/10 rounded-xl shadow-2xl py-1.5 z-40 text-xs">
+                          <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                            Aplicar etiqueta
+                          </p>
+                          {labels.length === 0 ? (
+                            <p className="px-3 py-2 text-[#64748B]">Nenhuma etiqueta criada.</p>
+                          ) : (
+                            labels.map((lb) => {
+                              const applied = (selectedMessage.labels || []).includes(lb.name);
+                              return (
+                                <button
+                                  key={lb.id}
+                                  type="button"
+                                  onClick={() => handleToggleMessageLabel(selectedMessage, lb.name)}
+                                  className="w-full px-3 py-2 flex items-center justify-between text-[#334155] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                                >
+                                  <span className="flex items-center gap-2">
+                                    <span
+                                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                                      style={{ backgroundColor: lb.color }}
+                                    />
+                                    {lb.name}
+                                  </span>
+                                  {applied && <CheckCheck className="w-3.5 h-3.5 text-[#2563EB]" />}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Mover para... */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoveMenuOpen((v) => !v);
+                          setLabelMenuOpen(false);
+                          setSnoozeMenuOpen(false);
+                          setMoreActionsOpen(false);
+                        }}
+                        className="p-1.5 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                        title="Mover para..."
+                      >
+                        <FolderInput className="w-4 h-4" />
+                      </button>
+                      {moveMenuOpen && (
+                        <div className="absolute left-0 top-full mt-1 w-48 bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-white/10 rounded-xl shadow-2xl py-1.5 z-40 text-xs">
+                          <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                            Mover para
+                          </p>
+                          {[
+                            { id: "inbox", label: "Entrada" },
+                            { id: "archived", label: "Arquivados" },
+                            { id: "snoozed", label: "Adiados" },
+                            { id: "spam", label: "Spam" },
+                            { id: "trash", label: "Lixeira" },
+                          ].map((f) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() =>
+                                moveWithUndo(selectedMessage, f.id, `Movida para ${f.label}`)
+                              }
+                              className={`w-full px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer ${
+                                selectedMessage.folder === f.id
+                                  ? "text-[#2563EB] font-semibold"
+                                  : "text-[#334155] dark:text-slate-200"
+                              }`}
+                            >
+                              {f.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="relative" ref={moreActionsRef}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreActionsOpen((v) => !v);
+                        setMoveMenuOpen(false);
+                        setLabelMenuOpen(false);
+                        setSnoozeMenuOpen(false);
+                      }}
+                      className="p-1.5 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      title="Mais ações"
+                    >
+                      <MoreHorizontal className="w-4 h-4" />
+                    </button>
+                    {moreActionsOpen && (
+                      <div className="absolute left-0 top-full mt-1 w-56 bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-white/10 rounded-xl shadow-2xl py-1.5 z-40 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreActionsOpen(false);
+                            updateMessage(selectedMessage.id, { folder: "trash" });
+                          }}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 text-[#334155] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+                          Excluir
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreActionsOpen(false);
+                            updateMessage(selectedMessage.id, { unread: !selectedMessage.unread });
+                          }}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 text-[#334155] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                        >
+                          <MailOpen className="w-3.5 h-3.5 text-[#64748B]" />
+                          {selectedMessage.unread ? "Marcar como lido" : "Marcar como não lido"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreActionsOpen(false);
+                            updateMessage(selectedMessage.id, { starred: !selectedMessage.starred });
+                          }}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 text-[#334155] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                        >
+                          <Flag className={`w-3.5 h-3.5 ${selectedMessage.starred ? "text-amber-400 fill-amber-400" : "text-amber-500"}`} />
+                          {selectedMessage.starred ? "Remover sinalizador" : "Sinalizar (Estrela)"}
+                        </button>
+                        <div className="my-1 border-t border-[#E2E8F0] dark:border-white/[0.08]" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreActionsOpen(false);
+                            updateMessage(selectedMessage.id, { folder: "spam" });
+                            showActionToast("Mensagem marcada como Spam.");
+                          }}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 text-[#334155] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                        >
+                          <AlertOctagon className="w-3.5 h-3.5 text-amber-500" />
+                          Relatar lixo eletrônico
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleReportPhishing(selectedMessage)}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 text-[#334155] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                        >
+                          <ShieldAlert className="w-3.5 h-3.5 text-red-500" />
+                          Relatar como phishing
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleBlockSender(selectedMessage)}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 cursor-pointer"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          Bloquear remetente
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openRuleModal(selectedMessage)}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 text-[#334155] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                        >
+                          <Filter className="w-3.5 h-3.5 text-[#2563EB]" />
+                          Criar regra deste remetente
+                        </button>
+                        <div className="my-1 border-t border-[#E2E8F0] dark:border-white/[0.08]" />
+                        <button
+                          type="button"
+                          onClick={() => handlePrintMessage(selectedMessage)}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 text-[#334155] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-[#64748B]" />
+                          Imprimir
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreActionsOpen(false);
+                            setSourceModalOpen(true);
+                          }}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 text-[#334155] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                        >
+                          <Code2 className="w-3.5 h-3.5 text-[#2563EB]" />
+                          Exibir cabeçalhos / fonte
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadEml(selectedMessage)}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 text-[#334155] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5 text-[#2563EB]" />
+                          Salvar como (.eml)
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  </div>
                 </div>
               </div>
 
               <div className="flex-1 overflow-y-auto p-6">
-                <div className="max-w-3xl mx-auto bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-slate-800 rounded-2xl shadow-xs p-6 space-y-6">
+                <div className="max-w-3xl w-full mx-auto bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-slate-800 rounded-2xl shadow-xs p-6 space-y-6 overflow-hidden">
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
@@ -1174,10 +1752,7 @@ export default function InboxPage() {
                     );
                   })()}
 
-                  <div
-                    className="prose prose-sm dark:prose-invert max-w-none text-[#334155] dark:text-slate-300 leading-relaxed space-y-3"
-                    dangerouslySetInnerHTML={{ __html: selectedMessage.htmlBody }}
-                  />
+                  <EmailBodyViewer html={selectedMessage.htmlBody} />
 
                   {/* Reações com Emojis (persistidas no PostgreSQL) */}
                   <div className="pt-3 border-t border-[#E2E8F0] dark:border-slate-800 flex items-center flex-wrap gap-2">
@@ -1913,6 +2488,164 @@ export default function InboxPage() {
             <Undo2 className="w-3.5 h-3.5" />
             Desfazer
           </button>
+        </div>
+      )}
+
+      {/* Modal Exibir Cabeçalhos / Código-fonte */}
+      {sourceModalOpen && selectedMessage && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-white/10 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[82vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E2E8F0] dark:border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Code2 className="w-4 h-4 text-[#2563EB]" />
+                <h3 className="text-sm font-bold text-[#0F172A] dark:text-white">
+                  Cabeçalhos e Código-fonte da Mensagem
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSourceModalOpen(false)}
+                className="p-1 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              <div className="rounded-xl bg-slate-50 dark:bg-black/30 border border-[#E2E8F0] dark:border-white/10 p-3 font-mono space-y-1 text-[#334155] dark:text-slate-300">
+                <p><strong>ID:</strong> {selectedMessage.id}</p>
+                <p><strong>From:</strong> {selectedMessage.fromName} &lt;{selectedMessage.fromEmail}&gt;</p>
+                <p><strong>To:</strong> {selectedMessage.toEmail}</p>
+                <p><strong>Subject:</strong> {selectedMessage.subject}</p>
+                <p><strong>Date:</strong> {selectedMessage.receivedAt}</p>
+                <p><strong>Folder:</strong> {selectedMessage.folder}</p>
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="font-semibold text-[#475569] dark:text-slate-300">Corpo HTML bruto</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(selectedMessage.htmlBody);
+                      showActionToast("HTML bruto copiado.");
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/20 text-[#0F172A] dark:text-white cursor-pointer"
+                  >
+                    <Copy className="w-3 h-3" />
+                    Copiar
+                  </button>
+                </div>
+                <pre className="p-3 rounded-xl bg-[#0B1120] text-slate-200 font-mono text-[11px] whitespace-pre-wrap break-all max-h-72 overflow-y-auto border border-white/10">
+                  {selectedMessage.htmlBody}
+                </pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Criar Regra Rápida */}
+      {ruleModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveQuickRule}
+            className="bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-white/10 rounded-2xl shadow-2xl w-full max-w-md p-5 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Filter className="w-4 h-4 text-[#2563EB]" />
+                <h3 className="text-sm font-bold text-[#0F172A] dark:text-white">
+                  Criar regra automática
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRuleModalOpen(false)}
+                className="p-1 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-[#64748B] mb-1">
+                  Nome da regra
+                </label>
+                <input
+                  required
+                  value={ruleName}
+                  onChange={(e) => setRuleName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-black/30 text-[#0F172A] dark:text-white outline-none focus:border-[#2563EB]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#64748B] mb-1">
+                  Quando o remetente for
+                </label>
+                <input
+                  required
+                  value={ruleMatchFrom}
+                  onChange={(e) => setRuleMatchFrom(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-black/30 text-[#0F172A] dark:text-white outline-none focus:border-[#2563EB]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#64748B] mb-1">
+                  Executar ação
+                </label>
+                <select
+                  value={ruleAction}
+                  onChange={(e) =>
+                    setRuleAction(e.target.value as "archive" | "markRead" | "star" | "delete")
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-white/10 bg-white dark:bg-[#0F172A] text-[#0F172A] dark:text-white outline-none focus:border-[#2563EB]"
+                >
+                  <option value="archive">Arquivar automaticamente</option>
+                  <option value="markRead">Marcar como lido</option>
+                  <option value="star">Marcar com estrela</option>
+                  <option value="delete">Excluir / mover para Lixeira</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRuleModalOpen(false)}
+                className="px-3.5 py-2 rounded-xl font-semibold text-[#64748B] hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingRule}
+                className="px-4 py-2 rounded-xl font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white cursor-pointer disabled:opacity-50"
+              >
+                {savingRule ? "Salvando..." : "Salvar Regra"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Toast Desfazer Ação (Arquivar / Mover / Excluir / Spam / Adiar) */}
+      {undoAction && (
+        <div className="fixed bottom-5 left-5 z-50 bg-[#111827] text-white border border-white/10 rounded-xl shadow-2xl px-4 py-2.5 flex items-center gap-4 text-xs">
+          <span>{undoAction.label}.</span>
+          <button
+            type="button"
+            onClick={handleUndoAction}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#09090B] font-bold cursor-pointer"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            Desfazer
+          </button>
+        </div>
+      )}
+
+      {/* Toast de feedback de ações */}
+      {actionToast && (
+        <div className="fixed bottom-5 right-5 z-50 bg-[#111827] text-white border border-white/10 rounded-xl shadow-2xl px-4 py-2.5 text-xs font-medium flex items-center gap-2">
+          <CheckCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span>{actionToast}</span>
         </div>
       )}
 
